@@ -58,7 +58,7 @@ void main(){
  gl_FragColor=vec4(indirect*.125,occlusion*.125)*fade;
 }`
 const resolve=common+lens+`
-uniform vec3 exposureState,solar;
+uniform float sandStorm;uniform vec3 exposureState,solar;
 uniform mat4 eyeWorld,bodyInverse;
 uniform sampler2D groundGrid,meterValue;
 float drift(vec2 q){
@@ -116,7 +116,7 @@ void main(){
    float mass=exp(-gap*.36)*band*t*reach*.0016;
    // Saltating grains travel in narrow streaks just above the surface.
    float sheet=drift(vec2(field.x*.19,field.y*.87-field.x*.24));
-   dust+=mass*(1.+5.2*exp(-gap*4.8)*smoothstep(.38,.76,sheet));
+   dust+=mass*(1.+sandStorm*6.)*(1.+5.2*exp(-gap*4.8)*smoothstep(.38,.76,sheet));
    if(exposureState.z<.99){
     vec3 local=(bodyInverse*vec4(pos,1.)).xyz;
     float forward=-local.z-2.55;
@@ -138,7 +138,7 @@ export function createGI(renderer,camera,heights){
  const full=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1),samples:Math.min(2,renderer.capabilities.maxSamples)})
  const half=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
  const size=new T.Vector2(),halfSize=new T.Vector2()
- const uniforms={solar:{value:new T.Vector3()},groundGrid:{value:heights},eyeWorld:{value:camera.matrixWorld},bodyInverse:{value:new T.Matrix4()},indirectOn:{value:true},exposureState:{value:new T.Vector3()},size:{value:size},halfSize:{value:halfSize},beauty:{value:full.texture},depthMap:{value:full.depthTexture},bounce:{value:half.texture},invProjection:{value:camera.projectionMatrixInverse}}
+ const uniforms={sandStorm:{value:0},solar:{value:new T.Vector3()},groundGrid:{value:heights},eyeWorld:{value:camera.matrixWorld},bodyInverse:{value:new T.Matrix4()},indirectOn:{value:true},exposureState:{value:new T.Vector3()},size:{value:size},halfSize:{value:halfSize},beauty:{value:full.texture},depthMap:{value:full.depthTexture},bounce:{value:half.texture},invProjection:{value:camera.projectionMatrixInverse}}
  function pass(fragmentShader){
   return new FullScreenQuad(new T.ShaderMaterial({uniforms,fragmentShader,depthTest:false,depthWrite:false,
    vertexShader:'varying vec2 st; void main(){st=uv; gl_Position=vec4(position.xy,0.,1.);}'}))
@@ -150,6 +150,7 @@ export function createGI(renderer,camera,heights){
   film,
   toggle(){enabled=!enabled},
   render(scene,time,speed,day,sun,car){
+   uniforms.sandStorm.value=car.userData.storm||0
    uniforms.exposureState.value.set(time,speed,day);uniforms.indirectOn.value=enabled
    if(!supported){renderer.render(scene,camera);return}
    renderer.getDrawingBufferSize(size)

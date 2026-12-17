@@ -1,9 +1,11 @@
 import {build} from 'esbuild'
-import {readFile, writeFile, rm} from 'node:fs/promises'
+import {readFile, writeFile, rm, mkdir, copyFile} from 'node:fs/promises'
 
 // The local build stays self-contained. On Pages, load the game after
 // first paint and cache each texture independently across releases.
 await rm('dist',{recursive:true,force:true})
+await mkdir('dist',{recursive:true})
+await copyFile('CREDITS.md','dist/CREDITS.md')
 const {metafile}=await build({
  entryPoints:['main.js'],
  outdir:'dist/assets',
@@ -11,7 +13,7 @@ const {metafile}=await build({
  entryNames:'game-[hash]',
  assetNames:'[name]-[hash]',
  bundle:true,minify:true,metafile:true,
- loader:{'.glb':'binary','.bin':'binary','.jpg':'file'}
+ loader:{'.mp3':'binary','.glb':'binary','.bin':'binary','.jpg':'file'}
 })
 const script=Object.keys(metafile.outputs).find(file=>file.endsWith('.js'))
 const shell=await readFile('shell.html','utf8')

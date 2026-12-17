@@ -1,5 +1,5 @@
 set -e
-./node_modules/.bin/esbuild main.js --loader:.bin=binary --loader:.glb=binary --loader:.jpg=dataurl --bundle --minify --outfile=bundle.js
+./node_modules/.bin/esbuild main.js --loader:.mp3=binary --loader:.bin=binary --loader:.glb=binary --loader:.jpg=dataurl --bundle --minify --outfile=bundle.js
 {
  cat shell.html bundle.js
  cat <<'END'

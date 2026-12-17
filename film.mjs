@@ -9,7 +9,7 @@ uniform vec2 size;
 uniform mat4 previousScene,previousCar;
 uniform float focusError,shutter,frameSeed,airTime,heat,dayGrade;
 uniform vec2 planes;
-uniform vec3 exhaustA,exhaustB;
+uniform vec3 exhaustA,exhaustB,hood;uniform float engineHeat;
 uniform vec3 verticalRay;
 uniform bool cinema;
 float noise(vec2 p){
@@ -51,6 +51,11 @@ void main(){
    float turbulence=airNoise(uv*vec2(131.,104.)-vec2(0.,airTime*4.8))-.5;
    uv.x+=turbulence*.004*exp(-dot(offset,offset)*1120.);
   }
+ }
+ vec2 hoodDelta=(uv-hood.xy)*vec2(size.x/size.y,1.);
+ if(hood.z>0.&&range>hood.z&&engineHeat>.01){
+  float plume=exp(-dot(hoodDelta,hoodDelta)*82.)*engineHeat;
+  uv.x+=(airNoise(uv*vec2(83.,51.)-vec2(0.,airTime*2.7))-.5)*.004*plume;
  }
  float elevation=dot(verticalRay,vec3(uv*2.-1.,1.));
  float shimmer=heat*smoothstep(32.,126.,range)*(1.-smoothstep(.05,.34,elevation));
@@ -120,7 +125,7 @@ export function createFilm(renderer,camera,full,size){
  const previous=new T.Matrix4(),oldBody=new T.Matrix4(),inverse=new T.Matrix4()
  const sceneMatrix=new T.Matrix4(),carMatrix=new T.Matrix4()
  const nozzle=new T.Vector3()
- const uniforms={exhaustA:{value:new T.Vector3()},exhaustB:{value:new T.Vector3()},hdr:{value:target.texture},depthMap:{value:full.depthTexture},beauty:{value:full.texture},
+ const uniforms={hood:{value:new T.Vector3()},engineHeat:{value:0},exhaustA:{value:new T.Vector3()},exhaustB:{value:new T.Vector3()},hdr:{value:target.texture},depthMap:{value:full.depthTexture},beauty:{value:full.texture},
   size:{value:size},previousScene:{value:sceneMatrix},previousCar:{value:carMatrix},
   airTime:{value:0},dayGrade:{value:0},heat:{value:0},planes:{value:new T.Vector2(camera.near,camera.far)},verticalRay:{value:new T.Vector3()},
   focusError:{value:0},shutter:{value:0},frameSeed:{value:0},cinema:{value:true}}
@@ -137,6 +142,11 @@ export function createFilm(renderer,camera,full,size){
     nozzle.applyMatrix4(camera.projectionMatrix)
     uniforms[sign<0?'exhaustA':'exhaustB'].value.set(.5+.5*nozzle.x,.5+.5*nozzle.y,depth)
    }
+   nozzle.set(0,1.29,-1.7).applyMatrix4(car.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
+   const hoodDepth=-nozzle.z
+   nozzle.applyMatrix4(camera.projectionMatrix)
+   uniforms.hood.value.set(.5+.5*nozzle.x,.5+.5*nozzle.y,hoodDepth)
+   uniforms.engineHeat.value=car.userData.heat||0
    const view=camera.matrixWorld.elements,proj=camera.projectionMatrix.elements
    uniforms.verticalRay.value.set(view[1]/proj[0],view[5]/proj[5],-view[9])
    uniforms.airTime.value=time

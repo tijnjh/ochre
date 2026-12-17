@@ -40,6 +40,7 @@ export function finish(renderer,sky,tiles,light,ambient,uni,iron,height){
   }
   if(face===0){lastPos.copy(p);lastSun.copy(uni.sun.value)}
  }
+ const damage={value:new T.Vector4(0,0,0,0)},airflow={value:0}
  const dust={value:.21},tint={value:new T.Color('#c88e54')}
  const materials={}
  let offset=0
@@ -56,11 +57,18 @@ export function finish(renderer,sky,tiles,light,ambient,uni,iron,height){
   if(rubber)mat.color.set(0x201e1c)
   mat.customProgramCacheKey=()=>kind
   mat.onBeforeCompile=shader=>{
-   Object.assign(shader.uniforms,{envLocal:{value:target.texture},grime:dust,earth:tint,rust:{value:iron.map},wearMap:{value:height},sunDir:uni.sun,daytime:uni.day})
+   Object.assign(shader.uniforms,{damage,airflow,envLocal:{value:target.texture},grime:dust,earth:tint,rust:{value:iron.map},wearMap:{value:height},sunDir:uni.sun,daytime:uni.day})
    const vary='varying vec3 panelPos,panelNormal; varying float ao;\n'
-   shader.vertexShader=vary+'uniform vec4 contactPlane;attribute float cavity;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   shader.vertexShader=vary+'uniform vec4 damage,contactPlane;attribute float cavity;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
     #include <begin_vertex>
     panelPos=position;panelNormal=normal;ao=cavity;
+    ${painted?`
+     vec2 ends=mix(damage.xy,damage.zw,smoothstep(-.4,.4,position.x));
+     float crush=mix(ends.x,ends.y,smoothstep(-1.,1.,position.z));
+     float crease=smoothstep(1.48,2.77,abs(position.z))*(1.-smoothstep(.85,1.42,position.y));
+     transformed.z-=sign(position.z)*crush*crease*(.22+.055*sin(position.y*33.+position.x*9.));
+     transformed.y+=crush*crease*.08*sin(position.x*11.);
+    `:''}
     ${rubber?`
      // Flatten the rotating tread along the actual ground normal.
      vec3 axis=normalize(vec3(dot(modelMatrix[0].xyz,contactPlane.xyz),dot(modelMatrix[1].xyz,contactPlane.xyz),dot(modelMatrix[2].xyz,contactPlane.xyz)));
@@ -71,7 +79,7 @@ export function finish(renderer,sky,tiles,light,ambient,uni,iron,height){
    shader.fragmentShader=vary+`
     uniform samplerCube envLocal;
     uniform sampler2D rust,wearMap;
-    uniform float grime,daytime;
+    uniform float grime,daytime,airflow;uniform vec4 damage;
     uniform vec3 earth,sunDir;
     vec3 projectSurface(sampler2D tex,vec3 p,vec3 w){
      return texture2D(tex,p.yz).rgb*w.x+texture2D(tex,p.xz).rgb*w.y+texture2D(tex,p.xy).rgb*w.z;
@@ -135,12 +143,24 @@ export function finish(renderer,sky,tiles,light,ambient,uni,iron,height){
     diffuseColor.rgb=mix(enamel,patina,chip);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.012,.011,.01),gasket);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.005,.009,.011),glazing);
+    powder*=1.+.32*airflow*clamp(q.z*.55,-1.,1.);
     powder*=(.55+wheelZone*1.46)*(1.-.97*glazing);
     float dustRim=(1.-smoothstep(.015,.083,border))*glazing;
     powder+=dustRim*(.06+.21*flakes+.24*grime)+grime*(.18*seam+.11*tail)*grit+tail*(.04+.085*runoff)*grit;
     // The seams collect a fine veil of dust. Filter the rear heater
     // filaments out once the camera is too far to resolve their spacing.
     veil=glazing*(dustRim*(.07+.21*flakes)+.035*grime*grit);
+    vec2 printUV=(q.xy-vec2(-.34,1.36))*vec2(1.,.73);
+    float radiusPrint=length(printUV);
+    float finger=(.5+.5*sin(radiusPrint*2200.+4.*sin(printUV.x*130.)))*(1.-smoothstep(.009,.021,radiusPrint));
+    float scratch=abs(fract(q.y*147.+q.x*8.+.16*sin(q.x*19.))-.5);
+    veil+=glazing*(finger*.17+.06*(1.-smoothstep(.005,.029,scratch))*smoothstep(.64,.95,grain))*(1.-smoothstep(.001,.007,fwidth(q.x)));
+    vec2 broken=q.xy-vec2(q.x<0.?-.51:.51,1.34);
+    float angleCrack=atan(broken.y,broken.x);
+    float fracture=abs(sin(angleCrack*6.+.42*sin(length(broken)*73.)+.12*grain));
+    vec2 ends=mix(damage.xy,damage.zw,step(0.,q.x));
+    float hit=mix(ends.x,ends.y,step(0.,q.z));
+    veil+=glazing*(1.-smoothstep(.02,.105,fracture))*(1.-smoothstep(.01,.38*hit+.011,length(broken)))*smoothstep(.1,.45,hit);
     float row=(q.y-1.305+.012*q.x*q.x)*26.;
     float footprint=max(.012,fwidth(row));
     float filament=1.-smoothstep(.0,.015+.5*footprint,abs(fract(row)-.5));
@@ -187,5 +207,5 @@ export function finish(renderer,sky,tiles,light,ambient,uni,iron,height){
 `)
   }
  }
- return {apply,skip(count){offset+=count},reflect,dust,tint}
+ return {apply,skip(count){offset+=count},reflect,dust,tint,damage,airflow,probe:target.texture}
 }

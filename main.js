@@ -1,3 +1,8 @@
+import {drivetrain,weather} from './dynamics.mjs'
+import {field} from './field.mjs'
+import {detailTerrain} from './terrain-detail.mjs'
+import {cockpit} from './cockpit.mjs'
+import {acoustics} from './acoustics.mjs'
 import {restoreLocation,saveLocation} from './location.mjs'
 import {sandTracks} from './tracks.mjs'
 import {vehicle} from './suspension.mjs'
@@ -260,10 +265,13 @@ for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){
  normals.setXYZ(j*(N+1)+i,nx*inv,2*step*inv,nz*inv)
 }
 let m=new T.Mesh(g,ground);m.position.set(X*L,0,Z*L);m.castShadow=m.receiveShadow=true;s.add(m);return m}
+const refine=detailTerrain(roadHeight,n,shoulder)
 let tiles=new Map,last=''
 function stream(x,z){let X=Math.round(x/160),Z=Math.round(z/160),key=X+','+Z;if(key===last)return;last=key
-for(let [k,m] of tiles)if(Math.max(abs(m.position.x-X*160),abs(m.position.z-Z*160))>800){s.remove(m);m.geometry.dispose();tiles.delete(k)}
-for(let i=X-5;i<=X+5;i++)for(let j=Z-5;j<=Z+5;j++)if(!tiles.has(i+','+j))tiles.set(i+','+j,patch(i,j))}
+for(let [k,m] of tiles)if(Math.max(abs(m.position.x-X*160),abs(m.position.z-Z*160))>800){s.remove(m);m.geometry.dispose();m.userData.coarse?.dispose();tiles.delete(k)}
+for(let i=X-5;i<=X+5;i++)for(let j=Z-5;j<=Z+5;j++)if(!tiles.has(i+','+j))tiles.set(i+','+j,patch(i,j))
+for(const m of tiles.values())refine(m,Math.max(abs(m.position.x-X*160),abs(m.position.z-Z*160))<=160)
+}
 const light=new T.DirectionalLight(),ambient=new T.HemisphereLight(0xffebdc,0xc28361,1)
 s.add(light,light.target,ambient);light.castShadow=true;Object.assign(light.shadow.camera,{left:-14,right:14,top:14,bottom:-14,near:.1,far:150});light.shadow.mapSize.set(2048,2048);light.shadow.normalBias=.018
 const hazeDensity=.0066
@@ -290,12 +298,21 @@ function cloudTransmission(x,y,z,sun){
 }
 const panorama=surface(cloudPhoto)
 panorama.wrapT=T.ClampToEdgeWrapping
-const uni={panorama:{value:panorama},sunTransmission:{value:1},cloudField:{value:cloudField},windOffset:{value:new T.Vector2()},sun:{value:new V},top:{value:new C},edge:{value:s.fog.color},day:{value:1}}
+const uni={storm:{value:0},moon:{value:new V},panorama:{value:panorama},sunTransmission:{value:1},cloudField:{value:cloudField},windOffset:{value:new T.Vector2()},sun:{value:new V},top:{value:new C},edge:{value:s.fog.color},day:{value:1}}
 let sky=new T.Mesh(new T.SphereGeometry(1600,48,32),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:uni,vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`
-varying vec3 v;uniform vec3 sun,top,edge;uniform float day;uniform sampler2D cloudField,panorama;uniform vec2 windOffset;
+varying vec3 v;uniform vec3 moon;uniform float storm;uniform vec3 sun,top,edge;uniform float day;uniform sampler2D cloudField,panorama;uniform vec2 windOffset;
 float hash(vec2 p){return fract(sin(dot(p,vec2(23.41,47.53)))*43215.3);}
 float noise(vec2 p){vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+1.),u.x),u.y);}
 void main(){vec3 d=normalize(v);float y=max(0.,d.y),a=length(d-sun);vec3 col=mix(edge,top,1.-exp(-y*3.55));
+// Single scattering with wavelength-dependent extinction and a forward Mie lobe.
+float mu=dot(d,sun),g=.76;
+vec3 beta=vec3(.0058,.0135,.0331);
+float aerosol=.004+storm*.045;
+vec3 extinction=beta+aerosol;
+vec3 transmittance=exp(-extinction*(8./max(.09,y+.04)));
+float mie=(1.-g*g)/pow(max(.01,1.+g*g-2.*g*mu),1.5);
+vec3 scatter=(1.-transmittance)*(beta*.75*(1.+mu*mu)+aerosol*mie)/extinction;
+col=mix(col,scatter*vec3(1.,.94,.83),day*.27);
 vec2 skyUV=(cameraPosition.xz+d.xz*(310.-cameraPosition.y)/max(.04,y)-windOffset)/1750.;
 // Use only the cloud structure of the panorama. Relight it throughout the day.
 // Sample a second patch across the photographed solar disc to avoid a second sun.
@@ -326,6 +343,13 @@ col+=day*vec3(1.,.75,.39)*.36*exp(-a*6.);
  vec3 stars=fract((h3.xxy+h3.yzz)*h3.zyx);
  float point=1.-smoothstep(.025,.31,length(fract(skyGrid)-.2-.6*stars.xy));
  col+=(1.-cloud*.91)*(1.-day)*point*step(.986,stars.z)*smoothstep(.01,.27,y)*(.08+.56*stars.x);
+vec3 lunar=(d-moon)*113.;
+float disc=length(lunar);
+if(disc<1.){
+ vec3 surface=normalize(lunar-moon*sqrt(max(0.,1.-disc*disc)));
+ col+=vec3(.79,.85,1.)*max(0.,dot(surface,sun))*(1.-cloud)*smoothstep(0.,.04,y);
+}
+col=mix(col,edge,storm*.91);
 vec2 dir=d.xz/max(length(d.xz),.0001);
  for(int layer=0;layer<3;layer++){
  float l=float(layer);
@@ -408,7 +432,7 @@ pen.strokeStyle='#392d27';pen.lineWidth=7;pen.strokeRect(8,8,496,160)
 pen.fillStyle='#261e1b';pen.textAlign='center';pen.font='bold 110px monospace';pen.fillText('OC-207',256,132)
 for(let i=0;i<1900;i++){pen.fillStyle='rgba(78,39,12,.18)';pen.fillRect(Math.random()*512,Math.random()*176,Math.random()*5,Math.random()*4)}
 const plateMap=new T.CanvasTexture(tag);plateMap.colorSpace=T.SRGBColorSpace
-box(trim,0,.855,-2.49,1.94,.274,.139,.034)
+const frontBumper=box(trim,0,.855,-2.49,1.94,.274,.139,.034)
 for(let j=-3;j<=3;j++)box(steel,0,.858+j*.032,-2.566,1.013,.009,.018,.004)
 box(steel,0,.64,-2.576,1.99,.105,.17,.044)
 box(trim,0,.92,2.88,1.95,.29,.12,.038)
@@ -430,7 +454,7 @@ bumper.onBeforeCompile=shader=>{
  shader.vertexShader='varying vec3 barPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbarPoint=position;')
 }
 bumper.customProgramCacheKey=()=>'agedBumper'
-box(bumper,0,.65,2.836,2.02,.13,.17,.052)
+const rearBumper=box(bumper,0,.65,2.836,2.02,.13,.17,.052)
 // Recessed plate hardware, bumper overriders and dark exhaust interiors.
 const oxidized=steel.clone()
 oxidized.color.set(0x65594b)
@@ -504,9 +528,13 @@ for(const sign of [-1,1]){
  box(trim,sign*1.091,1.26,-.555,.194,.113,.1,.04)
  box(steel,sign*1.091,1.26,-.501,.165,.086,.01,.004)
 }
-part(new T.TorusGeometry(.166,.016,8,32),black,-.42,1.15,-.281).rotation.x=-.44
-box(black,-.42,1.15,-.281,.33,.041,.045)
+const steeringWheel=part(new T.TorusGeometry(.166,.016,8,32),black,-.42,1.15,-.281)
+steeringWheel.rotation.x=-.44
+box(black,0,0,0,.33,.041,.045,.012,steeringWheel)
+box(steel,0,-.078,0,.033,.15,.014,.006,steeringWheel)
+part(new T.CylinderGeometry(.045,.045,.041,24),black,0,0,.018,steeringWheel).rotation.x=PI/2
 box(trim,0,1.502,-.324,.29,.074,.044)
+const cabinView=cockpit(car,steel,black,part,box,bodywork.probe)
 const wrecks=[]
 const coupeReady=new GLTFLoader().parseAsync(fastback.buffer,'').then(({scene})=>{
  const model=scene.children[0]
@@ -662,18 +690,21 @@ function lines(x,z){
 import {desertFlora} from './desert.mjs'
 const landscape=desertFlora(s,roadHeight,n,biome,shoulder,channel)
 let keys={},x=0,z=0,yaw=0,v=0,t=12,look=-.48,pitch=0,dist=0,audio,engine
-let gear=0,rpm=780,shift=0
+const motor=drivetrain()
+let inside=false,worldDetail
+const sceneryReady=field(s,roadHeight,route,shoulder,at,iron).then(update=>worldDetail=update)
 import {chassisAudio} from './chassis-audio.mjs'
 function sound(){
  if(audio)return
  audio=new AudioContext()
  const master=audio.createDynamicsCompressor()
  master.threshold.value=-16;master.ratio.value=5;master.connect(audio.destination)
- chassis.onChassisSound=chassisAudio(audio,master)
+ const mixBus=acoustics(audio,master,layer)
+ chassis.onChassisSound=chassisAudio(audio,mixBus.cabin)
  function layer(data,type,hz,q){
  let src=audio.createBufferSource(),filter=audio.createBiquadFilter(),volume=audio.createGain()
  src.buffer=data;src.loop=true;filter.type=type;filter.frequency.value=hz;filter.Q.value=q
- volume.gain.value=0;src.connect(filter).connect(volume).connect(master);src.start()
+ volume.gain.value=0;src.connect(filter).connect(volume).connect(mixBus.cabin);src.start()
  return (rate,level,freq)=>{let now=audio.currentTime
  src.playbackRate.setTargetAtTime(rate,now,.035);volume.gain.setTargetAtTime(level,now,.045);filter.frequency.setTargetAtTime(freq,now,.07)}
  }
@@ -694,32 +725,38 @@ function sound(){
  let left=layer(pulses(0),'lowpass',250,.6),right=layer(pulses(1),'lowpass',220,.7),intake=layer(noise,'bandpass',400,2),road=layer(noise,'lowpass',500,.4),wind=layer(noise,'bandpass',900,.8)
  const seal=layer(noise,'bandpass',1500,24),sand=layer(noise,'highpass',3300,.7)
  let heat=0,tick=0
- function ping(frequency,level){
+ function ping(frequency,level,side=0){
   const tone=audio.createOscillator(),gain=audio.createGain(),now=audio.currentTime
   tone.frequency.value=frequency
   gain.gain.setValueAtTime(level,now)
   gain.gain.exponentialRampToValueAtTime(.00001,now+.055)
-  tone.connect(gain).connect(master)
+  const pan=audio.createStereoPanner()
+  pan.pan.value=side
+  tone.connect(gain).connect(pan).connect(mixBus.cabin)
   tone.start();tone.stop(now+.06)
  }
  engine=(dt,speed,throttle)=>{
- let ratios=[520,321,221,167,128]
- shift=max(0,shift-dt)
- if(!shift&&gear<4&&speed*ratios[gear]>4950){gear++;shift=.24}
- else if(!shift&&gear&&speed*ratios[gear]<2050){gear--;shift=.15}
- let load=shift?0:throttle
- let target=max(775+load*720,speed*ratios[gear])+21*sin(audio.currentTime*12)+13*sin(audio.currentTime*21)
- rpm+= (target-rpm)*(1-Math.exp(-dt*9))
- let rate=rpm/900,amp=.13+.135*load+.014*rate
+ const rpm=motor.rpm,load=motor.shift?0:throttle
+ let rate=rpm/900,amp=(.085+.095*load+.009*rate)*(1-motor.miss)
+ mixBus.update(dt,inside,rpm,load,c.position.distanceTo(car.position),()=>{
+  for(let d=8;d<95;d+=8)for(const side of [-1,1]){
+   if(roadHeight(x+side*d*cos(yaw),z-side*d*sin(yaw))>chassis.y+4)return d
+  }
+  return 100
+ })
  left(rate,amp,185+load*360+rate*38);right(rate,amp*.91,145+load*310+rate*42)
- intake(.91,.018+load*.1,180+rate*82);wind(1.13,speed*speed*.000048,720)
+ intake(.91,.018+load*.1,180+rate*82);wind(1.13,speed*speed*.000048+.15*uni.storm.value,720+240*uni.storm.value)
  const rolling=cl(speed/24)*chassis.contacts/4
  const gravel=channel(chassis.x,chassis.z),packed=compaction(chassis.x,chassis.z)
  const loose=(1-packed)*(1-gravel)
  road(.65+speed*.019,rolling*(.08+.05*gravel),270+speed*8+packed*390+gravel*920)
  sand(.83,rolling*loose*.022,2800)
  seal(.94,.044*cl((speed-12)/22)**2,1050+speed*23+chassis.roll*260)
- if(Math.random()<dt*rolling*(12*loose+23*gravel))ping(630+Math.random()*1650,.005+.017*gravel)
+ if(inside&&Math.random()<dt*(chassis.impact*21+rolling*3))ping(220+Math.random()*240,.028)
+ if(Math.random()<dt*rolling*(12*loose+23*gravel)){
+  const corner=Math.floor(Math.random()*4)
+  if(chassis.tires[corner].touch)ping((corner%2?620:1160)+Math.random()*840,.005+.017*gravel,corner<2?-.72:.72)
+ }
  heat=cl(heat+dt*(cl(speed/12)*.13-.023))
  tick-=dt
  if(speed<.35&&heat>.09&&tick<=0){
@@ -751,6 +788,8 @@ onwheel=e=>{if(photo.active){e.preventDefault();photo.zoom(e.deltaY)}}
 onkeydown=e=>{
  if(e.code==='KeyP'||(photo.active&&e.code==='Escape')){if(!e.repeat)togglePhoto();return}
  if(photo.active){if(e.code==='Enter'&&!e.repeat)photo.save();return}
+ if(e.code==='KeyC'&&!e.repeat)switchCamera()
+ if(e.code==='KeyR'&&abs(v)<.5)repair()
  keys[e.code]=1;sound()}
 onkeyup=e=>keys[e.code]=0;onblur=()=>keys={}
 onpointerdown=()=>{if(!photo.active)sound()}
@@ -769,6 +808,8 @@ function buildTouchUI(){
 .tc svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .tc[hidden]{display:none}
 #tc-photo{width:42px;height:42px;top:calc(env(safe-area-inset-top) + 16px);right:calc(env(safe-area-inset-right) + 16px)}
+#tc-view,#tc-repair{width:42px;height:42px;top:calc(env(safe-area-inset-top) + 16px);right:calc(env(safe-area-inset-right) + 68px)}
+#tc-repair{right:calc(env(safe-area-inset-right) + 120px)}
 #tc-shutter{width:64px;height:64px;bottom:calc(env(safe-area-inset-bottom) + 28px);left:50%;margin-left:-32px;border-width:3px;background:#ffffff26}
 #tc-ring,#tc-knob{pointer-events:none;border-radius:50%;position:fixed;z-index:4}
 #tc-ring{width:112px;height:112px;margin:-56px 0 0 -56px;border:1.5px solid #ffffff59}
@@ -778,12 +819,17 @@ function buildTouchUI(){
  const close='<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>'
  const make=(tag,id,label)=>{const el=document.createElement(tag);el.id=id;if(label){el.className='tc';el.setAttribute('aria-label',label)}document.body.appendChild(el);return el}
  const button=make('button','tc-photo','Photo mode'),shutter=make('button','tc-shutter','Save photo'),ring=make('div','tc-ring'),knob=make('div','tc-knob')
- for(const el of [button,shutter])el.addEventListener('pointerdown',e=>e.stopPropagation())
+ const view=make('button','tc-view','Switch camera'),fix=make('button','tc-repair','Repair while stopped')
+ view.innerHTML='<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 11h18M12 12v9M4 13l8 3 8-3"/></svg>'
+ fix.innerHTML='<svg viewBox="0 0 24 24"><path d="M14 7l4-4a6 6 0 0 0-7 7l-8 8 3 3 8-8a6 6 0 0 0 7-7l-4 4z"/></svg>'
+ view.onclick=switchCamera
+ fix.onclick=()=>{if(abs(v)<.5)repair()}
+ for(const el of [button,shutter,view,fix])el.addEventListener('pointerdown',e=>e.stopPropagation())
  button.onclick=()=>togglePhoto()
  shutter.onclick=()=>photo.save()
  ring.hidden=knob.hidden=true
  const ui={
-  sync(){button.innerHTML=photo.active?close:camera;button.setAttribute('aria-label',photo.active?'Close photo mode':'Photo mode');shutter.hidden=!photo.active},
+  sync(){view.hidden=fix.hidden=photo.active;button.innerHTML=photo.active?close:camera;button.setAttribute('aria-label',photo.active?'Close photo mode':'Photo mode');shutter.hidden=!photo.active},
   knob(stick,dx=0,dy=0){
    ring.hidden=knob.hidden=!stick
    if(!stick)return
@@ -891,13 +937,36 @@ function compaction(x,z){
  const b=biome(x,z),dune=sm(1-abs(b-1)*1.35)
  return max(.54*sm((.64-b)*3.1),sm((5.5-abs(shoulder(x,z)))/2.4)*(.81-.69*dune))
 }
-const chassis=vehicle(roadHeight,0,compaction,(x,z)=>(1-compaction(x,z))**2*(1-channel(x,z))*(1-sm(biome(x,z)-2)))
+const chassis=vehicle(roadHeight,0,compaction,(x,z)=>(1-compaction(x,z))**2*(1-channel(x,z))*(1-sm(biome(x,z)-2)),motor)
+const damage=bodywork.damage.value
+chassis.onDamage=(i,amount)=>{
+ damage.setComponent(i,min(1,damage.getComponent(i)+amount))
+ const bumper=i%2?rearBumper:frontBumper
+ bumper.rotation.y=(damage.getComponent(i%2)-damage.getComponent(i%2+2))*.17
+ for(const o of car.children){
+  if(o.isMesh&&o.material===motionMaterials.get(i%2?red:headlamp)&&(o.position.x<0)===(i<2)&&damage.getComponent(i)>.42)o.visible=false
+ }
+}
+function switchCamera(){
+ inside=!inside;look=pitch=0;gi.film.reset()
+ c.fov=inside?71:55;c.updateProjectionMatrix()
+}
+function repair(){
+ damage.set(0,0,0,0);motor.damage=0
+ rearBumper.rotation.y=frontBumper.rotation.y=0
+ for(const tire of chassis.tires){tire.pressure=1;tire.leak=0}
+ for(const o of car.children)if(o.isMesh&&(o.material===motionMaterials.get(red)||o.material===motionMaterials.get(headlamp)))o.visible=true
+}
 restoreLocation(chassis)
 // Settle the suspension before the first exposure, without emitting tire marks.
 for(let step=0;step<5;step++)chassis.advance(.1,0,0)
 cam=chassis.yaw
 let lastSave=0,capsized=0
-function checkpoint(){saveLocation(chassis)}
+try{bodywork.dust.value=max(.21,min(.91,Number(localStorage.getItem('ochre.dust'))||.21))}catch{}
+function checkpoint(){
+ saveLocation(chassis)
+ try{localStorage.setItem('ochre.dust',bodywork.dust.value)}catch{}
+}
 window.addEventListener('blur',checkpoint)
 window.addEventListener('pagehide',checkpoint)
 
@@ -961,13 +1030,15 @@ car.quaternion.copy(chassis.quaternion)
 wheels.forEach((w,i)=>{
  const tire=chassis.tires[i]
  contactPoints[i].set(tire.x,tire.z,Math.exp(-max(0,tire.y-tire.ground)*5))
- const pressure=tire.touch?cl(.28+.55*tire.load):0
+ const pressure=tire.touch?cl(.28+.55*tire.load+.46*(1-tire.pressure)):0
  tirePlanes[i].set(tire.nx||0,tire.groundNormalY||1,tire.nz||0,pressure)
+ w.scale.y=w.scale.z=.82*(1-.18*(1-tire.pressure))
  w.position.set(tire.x,tire.y+.4264-.043*pressure,tire.z)
  w.quaternion.copy(tire.rotation)
  car.worldToLocal(linkBottom.copy(w.position))
  linkBottom.x*=.8;linkBottom.y-=.08
  linkTop.set(linkBottom.x*.81,.82,i%2?1.54:-1.54)
+ cabinView.linkage(i,linkBottom,linkTop,chassis.steer)
  links[i].position.lerpVectors(linkBottom,linkTop,.5)
  links[i].scale.y=linkTop.distanceTo(linkBottom)
  links[i].quaternion.setFromUnitVectors(vertical,linkTop.sub(linkBottom).normalize())
@@ -980,6 +1051,8 @@ if(!photo.active||!now)motionMaterials.get(red).emissiveIntensity=go*v<-.65?3.8:
 underbody.set(x,z,yaw,y)
 chassisSlope.set(sin(chassis.roll),-sin(chassis.pitch))
 if(engine&&!photo.active)engine(dt,abs(v),go*v>=0?abs(go):0)
+steeringWheel.rotation.z=chassis.steer*3.8
+cabinView.update(abs(v),motor,simulationTime*.001,chassis.impact)
 cam+=(yaw-cam)*(1-Math.exp(-dt*(5.6-1.6*sm(abs(v)/32))))
 if(!photo.active&&abs(v)>1){look*=Math.exp(-dt*2);pitch*=Math.exp(-dt*2)}
 // A damped boom trails cornering loads and eases back under acceleration.
@@ -989,7 +1062,7 @@ sway=mix(sway,corner*.38,1-Math.exp(-dt*3.1))
 bank=mix(bank,.018*corner+.042*chassis.roll,1-Math.exp(-dt*4.2))
 const pace=sm((abs(v)-6)/32)
 if(!photo.active){
- c.fov=mix(c.fov,55+8*pace,1-Math.exp(-dt*2.35))
+ c.fov=mix(c.fov,inside?71:55+8*pace,1-Math.exp(-dt*2.35))
  c.updateProjectionMatrix()
 }
 let A=cam+look,D=photo.active?9.8:boom-2*pitch+chassis.air*.52,U=x+D*sin(A)+sway*cos(A),W=z+D*cos(A)-sway*sin(A)
@@ -1005,10 +1078,17 @@ c.lookAt(x-sin(A)*4,cy+1.12+cl(abs(v)/12)*.48*chassis.pitch,z-cos(A)*4)
 if(photo.active){
  c.lookAt(x,y+1.32,z)
  photo.before()
+}else if(inside){
+ c.position.set(-.42,1.435+vibration*.35,.16).applyQuaternion(car.quaternion).add(car.position)
+ c.quaternion.copy(car.quaternion);c.rotateY(look);c.rotateX(-.095+pitch)
 }else c.rotateZ(bank)
 t=(t+dt/50)%24
+const storm=uni.storm.value=weather(x,z,simulationTime*.001)
+worldDetail(x,z,simulationTime*.001,uni.day.value)
 let angle=(t-6)*PI/12,e=sin(angle),day=sm((e+.14)/.24),gold=sm((e+.09)/.18)*(1-sm((e-.08)/.54))
 let sun=uni.sun.value.set(-.22*cos(angle)-.57*max(0,e),e,.93*cos(angle)).normalize()
+const lunarAngle=angle+PI+simulationTime*.001*2*PI/(1200*29.53)
+const moon=uni.moon.value.set(-.22*cos(lunarAngle)-.57*max(0,sin(lunarAngle)),sin(lunarAngle),.93*cos(lunarAngle)).normalize()
 sky.position.copy(c.position);uni.day.value=day
 uni.windOffset.value.set(simulationTime*.002,simulationTime*.00055)
 vortices(x,z,simulationTime*.001,day)
@@ -1017,21 +1097,25 @@ contactShade.update(x,z)
 const midday=sm((e-.56)/.44)
 uni.top.value.set('#02040c').lerp(new C('#6993ab'),day).lerp(new C('#62616a'),gold).lerp(new C('#357db8'),midday)
 s.fog.color.set('#101a2d').lerp(new C('#f5e1c2'),day).lerp(new C('#f2b477'),gold).lerp(new C('#c8dcec'),midday)
-s.fog.density=hazeDensity+gold*.00085+(1-day)*.0018
-ambient.intensity=.076+day*.73;ambient.color.set('#839ee0').lerp(new C('#c0cde0'),day).lerp(new C('#abcbee'),midday)
-light.color.set('#ffebcb').lerp(new C('#ffbf80'),gold).lerp(new C('#fff5e6'),midday);car.children.forEach(o=>{if(o.isSpotLight)o.intensity=(1-day)*115});uni.sunTransmission.value=cloudTransmission(x,y,z,sun);light.intensity=day*4.8*uni.sunTransmission.value;light.target.position.copy(car.position);light.position.copy(car.position).addScaledVector(sun,60)
+s.fog.color.lerp(new C(0xc99a69).multiplyScalar(.09+.78*day),storm*.86)
+s.fog.density=.039*storm+hazeDensity+gold*.00085+(1-day)*.0018
+ambient.intensity=.04+.075*max(0,moon.y)*(1-moon.dot(sun))*.5+day*.73;ambient.color.set('#839ee0').lerp(new C('#c0cde0'),day).lerp(new C('#abcbee'),midday)
+light.color.set('#ffebcb').lerp(new C('#ffbf80'),gold).lerp(new C('#fff5e6'),midday);car.children.forEach(o=>{if(o.isSpotLight)o.intensity=(1-day)*115*(damage.getComponent(o.position.x<0?0:2)>.42?0:1)});uni.sunTransmission.value=cloudTransmission(x,y,z,sun);light.intensity=(1-.81*storm)*day*4.8*uni.sunTransmission.value;light.target.position.copy(car.position);light.position.copy(car.position).addScaledVector(sun,60)
 motionMaterials.get(headlamp).emissiveIntensity=(1-day)*2.1+.05
 sampleGround(dt,x,z,sun)
 const zone=biome(x,z),k=Math.floor(zone)
 if(!photo.active)throwSand(dt,day,colors[k].clone().lerp(colors[k+1],zone-k),sun,c.position,abs(go))
 tracks.draw()
+bodywork.airflow.value=mix(bodywork.airflow.value,Math.tanh(v*.18),1-Math.exp(-dt*.65))
+car.userData.storm=storm
+car.userData.heat=cl((motor.temperature-55)/48)
 bodywork.reflect(car,s.fog,simulationTime)
 gi.render(s,simulationTime*.001,abs(v),day,sun,car)
 if(photo.active)photo.after()
 requestAnimationFrame(frame)
 }
 async function start(){
- const jobs=[...materialsReady,built,rallyReady,coupeReady]
+ const jobs=[sceneryReady,...materialsReady,built,rallyReady,coupeReady]
  let loaded=0
  boot.stage('Loading models and textures',.22)
  await Promise.all(jobs.map(job=>job.then(()=>{

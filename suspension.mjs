@@ -1,7 +1,7 @@
 import {World,Body,Box,Vec3,Heightfield,RaycastVehicle} from 'cannon-es'
 const {abs,min,max,exp,atan2,sin,cos}=Math
 const dt=1/120, grid=160/48, radius=.4264, cg=.635
-export function vehicle(terrain,heading=0,compaction=()=>0,softness=()=>0){
+export function vehicle(terrain,heading=0,compaction=()=>0,softness=()=>0,motor=null){
  const world=new World({gravity:new Vec3(0,-9.81,0)})
  // The only solid contacts here are chassis vs. terrain. Cannon's default
  // friction bound is applied per triangle, so a skim can brake several times.
@@ -55,7 +55,7 @@ export function vehicle(terrain,heading=0,compaction=()=>0,softness=()=>0){
    groundOffset.y=height
   }
  }
- const state={yaw:heading,travel:0,impact:0,air:0,steer:0,tires:drive.wheelInfos.map(()=>({grip:1,unloaded:0,slip:0,load:0})),quaternion:rigid.quaternion}
+ const state={yaw:heading,travel:0,impact:0,air:0,steer:0,tires:drive.wheelInfos.map(()=>({pressure:1,leak:0,grip:1,unloaded:0,slip:0,load:0})),quaternion:rigid.quaternion}
  // Use Cannon suspension contacts with a sand friction budget based on
  // the current ray hit, lateral velocity and time under load.
  const velocity=new Vec3(),axle=new Vec3()
@@ -88,7 +88,7 @@ export function vehicle(terrain,heading=0,compaction=()=>0,softness=()=>0){
    const settle=.16+.84*tire.grip
    const slide=1-.14*Math.tanh(abs(lateral)/3)
    const load=min(5400,w.suspensionForce)
-   const budget=load*settle*(1.02-.27*loose)
+   const budget=load*settle*(.53+.47*tire.pressure)*(1.02-.27*loose)
    const forwardSpeed=velocity.dot(along)
    const brake=clampForce(-forwardSpeed*rigid.mass/(4*step),w.brake/step)
    const driveForce=clampForce(w.engineForce+brake,budget)
@@ -174,13 +174,15 @@ export function vehicle(terrain,heading=0,compaction=()=>0,softness=()=>0){
    const target=turn*.51/(1+.0043*speed*speed)
    state.steer+=(target-state.steer)*(1-exp(-dt*7))
    // Torque-limited at launch, power-limited at speed. No slope or speed overrides.
-   const thrust=braking?0:gas*min(9250,137000/max(speed,1))*(gas<0?max(0,1-speed/13):1)
+   const power=motor?motor.step(dt,speed,gas):1
+   const thrust=braking?0:gas*power*min(9250,137000/max(speed,1))*(gas<0?max(0,1-speed/13):1)
    for(let i=0;i<4;i++){
     // Shorten the supported radius as grains yield under the previous load.
     const tire=state.tires[i],wheel=drive.wheelInfos[i]
     const sink=tire.touch ? .034*softness(tire.hitX,tire.hitZ)*min(1.35,tire.load) : 0
     tire.sink+=(sink-tire.sink)*(1-exp(-dt*(tire.touch?9:22)))
-    wheel.radius=radius-tire.sink
+    tire.pressure=max(.18,tire.pressure-tire.leak*dt)
+    wheel.radius=radius-tire.sink-.104*(1-tire.pressure)
     drive.setSteeringValue(i%2===0?state.steer:0,i)
     drive.applyEngineForce(thrust*.25,i)
     drive.setBrake((braking?13200:!gas&&speed<.55?10500:0)*dt/4,i)
@@ -191,6 +193,18 @@ export function vehicle(terrain,heading=0,compaction=()=>0,softness=()=>0){
    rigid.applyForce(vel.scale(-1.08*vel.length()))
    const vy=vel.y
    world.step(dt)
+   if(motor){
+    const landing=state.air>.45&&drive.wheelInfos.some(w=>w.isInContact)
+    const strike=max(vel.y-vy,landing?-vy*.67:0)
+    if(strike>3.1){
+     let corner=0
+     for(let i=1;i<4;i++)if(drive.wheelInfos[i].suspensionForce>drive.wheelInfos[corner].suspensionForce)corner=i
+     const severity=min(1,(strike-3.1)/7)
+     motor.damage=min(1,motor.damage+severity*.45)
+     if(strike>5.6)state.tires[corner].leak=.005+.018*severity
+     state.onDamage?.(corner,severity)
+    }
+   }
    skidPlate()
    read()
    if(state.contacts===4&&up.y>.95&&Math.hypot(state.x-safe[0],state.z-safe[1])>9)safe=[state.x,state.z,state.yaw]
