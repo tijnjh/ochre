@@ -17,7 +17,7 @@ export function detailTerrain(height,noise,shoulder){
   const g=new T.PlaneGeometry(160,160,N,N)
   g.rotateX(-Math.PI/2)
   const p=g.attributes.position
-  const attrs=['color','aeolian','riverBed','routeData']
+  const attrs=['uv','color','aeolian','riverBed','routeData']
   for(const name of attrs){
    const size=base.attributes[name].itemSize
    g.setAttribute(name,new T.BufferAttribute(new Float32Array(p.count*size),size))
