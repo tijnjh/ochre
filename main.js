@@ -619,7 +619,7 @@ function sampleGround(dt,x,z,sun){
 }
 import {ruins} from './ruins.mjs'
 const district=ruins(s,roadHeight,route,n,cliffColor,wrecks)
-const contactShade=grounding(s)
+const contactShade=grounding(s,land.heights)
 const chassis=vehicle(roadHeight,0,compaction,(x,z)=>(1-compaction(x,z))**2*(1-channel(x,z))*(1-sm(biome(x,z)-2)),motor)
 const damage=bodywork.damage.value
 chassis.onDamage=(i,amount)=>{
@@ -669,8 +669,10 @@ ground.onBeforeCompile=shader=>{
  shader.fragmentShader='uniform sampler2D soilShade;uniform vec2 shadeOrigin;uniform float shadeSpan;uniform vec2 chassisSlope;uniform vec4 underbody;uniform vec3 contactPoints[4];\n'+shader.fragmentShader.replace('#include <color_fragment>',`
  #include <color_fragment>
  vec2 nearUV=(terrainXZ-shadeOrigin)/shadeSpan;
- float occluded=texture2D(soilShade,nearUV+.5).r*(1.-smoothstep(.34,.485,max(abs(nearUV.x),abs(nearUV.y))));
- diffuseColor.rgb*=1.-occluded;
+ vec2 contactSoil=texture2D(soilShade,nearUV+.5).rg*(1.-smoothstep(.34,.485,max(abs(nearUV.x),abs(nearUV.y))));
+ sandBank=contactSoil.g*(1.-bedrock)*(1.-asphalt)*(1.-road)*(.84+.16*wash);
+ diffuseColor.rgb=mix(diffuseColor.rgb,sand*vColor.rgb,.64*sandBank);
+ diffuseColor.rgb*=1.-contactSoil.r;
  // Project the chassis footprint onto the actual sand, including over crests.
  vec2 deltaCar=terrainXZ-underbody.xy;
  vec2 axis=vec2(sin(underbody.z),cos(underbody.z));

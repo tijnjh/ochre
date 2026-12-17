@@ -101,7 +101,8 @@ export function sandTracks(renderer,material,body){
    float rutDepth=looseGround*looseGround*mix(1.,.045,rubble);
    float furrow=dot(mark,vec3(-.022,.025,-.012));
    // Scale after differentiation so a sand/rock boundary cannot form a ridge.
-   vec2 slope=vec2(dFdx(furrow),dFdy(furrow))*rutDepth;
+   float driftHeight=.085*sandBank*(1.-.7*mark.r);
+   vec2 slope=vec2(dFdx(furrow),dFdy(furrow))*rutDepth+vec2(dFdx(driftHeight),dFdy(driftHeight));
    vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition);
    vec3 r1=cross(py,normal),r2=cross(normal,px);
    float det=dot(px,r1);

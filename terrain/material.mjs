@@ -81,6 +81,7 @@ export function groundMaterial(
           '#include <map_fragment>',
           `
  vec2 metres=terrainXZ;
+ float sandBank=0.;
  float broad=terrainNoise(metres*.061);
  float wash=terrainNoise(metres*vec2(.17,.39)+broad*2.);
  float breakup=terrainNoise(metres*1.65);

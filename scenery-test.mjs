@@ -67,15 +67,20 @@ rock.userData.footprint=1.5;rock.userData.rock=true
 rock.setMatrixAt(0,new T.Matrix4().makeTranslation(3,0,-2))
 props.add(rock)
 const shade=grounding(props)
-const contact=()=>{
+const contact=(dx=0,dz=0,channel=0)=>{
  const {data,width}=shade.map.image
- return data[(width/2+(-2-shade.origin.y)*8)*width+width/2+(3-shade.origin.x)*8]
+ return data[2*((width/2+(-2+dz-shade.origin.y)*8)*width+width/2+(3+dx-shade.origin.x)*8)+channel]
 }
 shade.update(0,0)
 const first=contact()
 assert(first>100)
+const lee=contact(2,.5,1)
+assert(lee>100)
+assert.equal(contact(-2,-.5,1),0)
+assert.equal(contact(2,.5),0)
 shade.update(12,-6)
 assert.equal(contact(),first)
+assert.equal(contact(2,.5,1),lee)
 shade.update(200,100)
 assert(!shade.map.image.data.some(Boolean))
 const base=new T.BoxGeometry(2,1.5,5)
