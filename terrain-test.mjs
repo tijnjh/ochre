@@ -78,9 +78,25 @@ assert.equal(disposed, 0)
 land.update(2400, 0)
 assert.equal(disposed, 2)
 assert.equal(scene.children.length, 121)
+// Both new regions use the same heightfield for distant tiles and tires.
+for (const [x,z] of [[-1760,480],[-2560,-1760]]) {
+  land.update(x+320,z)
+  const vertices=tile(x,z).attributes.position
+  for(let i=0;i<vertices.count;i+=7)
+    near(vertices.getY(i),height(x+vertices.getX(i),z+vertices.getZ(i)))
+}
 let released = false
 land.heights.addEventListener('dispose', () => (released = true))
 land.dispose()
 assert(released)
 assert.equal(scene.children.length, 0)
 console.log('Terrain baselines, triangle heights, streaming and disposal passed')
+
+// A salt pan and a volcanic belt, sampled across tile boundaries.
+function relief(x,z){
+ const profile=Array.from({length:61},(_,i)=>height(x+2*i-60,z))
+ return Math.max(...profile)-Math.min(...profile)
+}
+assert(relief(-1760,500)<.25)
+assert(relief(-2500,-1700)>10)
+console.log('Salt pan and basalt ridge profiles passed')

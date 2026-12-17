@@ -108,6 +108,7 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
   transformed.xz+=lean*max(0.,position.y)*(1.-bend)*(.029+.013*sin(phase)+.007*sin(phase*2.86));
   `)
  }
+ const lava=new T.Color(0x474346)
  const stone=new T.MeshStandardMaterial({roughness:1,flatShading:true})
  function scatter(kind,spacing,radius,variants,scale,prob,seed){
   const rocky=kind==='stone'
@@ -138,11 +139,13 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
     const dune=1-T.MathUtils.smoothstep(Math.abs(b-1),.18,.88)
     const pocket=T.MathUtils.smoothstep(density,.32,.76)
     const stoneCover=1.35*channel(x,z)+(verge<6.4?1.12:.062+1.06*pocket)*(1-.91*dune)
-    const cover=rocky?stoneCover:suitability(kind,b,drainage.sample(x,z),density)
+    const basalt=T.MathUtils.smoothstep(b,2.85,3.65)
+    const pan=1-T.MathUtils.smoothstep(b,.18,.52)
+    const cover=rocky?stoneCover*(1+.65*basalt)*(1-.96*pan):suitability(kind,b,drainage.sample(x,z),density)
     if(hash(2)>=prob*cover)continue
     const m=meshes[floor(hash(3)*variants)]
     if(m.count>=capacity)continue
-    const size=scale*(.44+hash(4)**2*1.04)*min(1,(radius-dist)/(radius*.24))
+    const size=scale*(rocky&&spacing>1?1+.42*basalt:1)*(.44+hash(4)**2*1.04)*min(1,(radius-dist)/(radius*.24))
     const y=height(x,z)
     if(rocky&&spacing>1){
      const grade=Math.hypot(height(x+1,z)-y,height(x,z+1)-y)
@@ -152,7 +155,7 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
     dummy.rotation.set(rocky?hash(6)*.5:.02,TAU*hash(5),rocky?.26*hash(7):.11*hash(6))
     dummy.scale.set(size,size*(.78+hash(8)*.49),size)
     dummy.updateMatrix()
-    if(rocky)color.set(b>3.32?0x62524a:hash(9)<.33?0xc39772:0xaa7856).multiplyScalar(.73+hash(6)*.47)
+    if(rocky)color.set(hash(9)<.33?0xc39772:0xaa7856).lerp(lava,basalt).multiplyScalar(.73+hash(6)*.47)
     else color.set(0xffffff).lerp(new T.Color(0xf3b670),hash(9)*.74).multiplyScalar(.67+hash(6)*.65)
     m.setColorAt(m.count,color);m.setMatrixAt(m.count++,dummy.matrix)
    }

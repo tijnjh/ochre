@@ -156,6 +156,11 @@ export function groundMaterial(
   cracks=(1.-smoothstep(.0,.065,second-nearest))*(1.-smoothstep(24.,76.,length(hazeRay)));
   crust=cracks*corridor;
  }
+ // Pale evaporite islands break up along the edges of the salt pan.
+ float salt=corridor*(1.-smoothstep(.5,6.,elevation))*(1.-road);
+ float brine=terrainNoise(metres*.025+.17*wash);
+ float bloom=smoothstep(.22,.72,brine+.16*breakup);
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.98,.96,.91)*(.84+.19*broad),salt*(.32+.54*bloom));
  float talus=smoothstep(.054,.15,exposure)*(1.-bedrock);
  diffuseColor.rgb=mix(diffuseColor.rgb,shingle*.74,talus*.8);
  `

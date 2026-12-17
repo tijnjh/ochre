@@ -69,7 +69,7 @@ function vertexHeight(x, z) {
   const crest = 14 * sin(phase) + 2.25 * sin(2 * phase + 0.54) - 0.85 * sin(3 * phase)
   const dunes = mix(10 * sin(x * 0.047 + z * 0.035 + 3 * a), crest, belt)
   const shoulderFade = sm((abs(shoulder(x, z)) - 3) / 14)
-  return (
+  const surface = (
     -0.48 * channel(x, z) +
     relief * (0.23 + 0.77 * f) * (0.16 + 0.84 * shoulderFade) * (1 - 0.8 * belt) +
     outcrop(x, z) * (1 - belt) * (0.15 + 0.85 * sm((abs(shoulder(x, z)) - 6) / 65)) +
@@ -80,6 +80,20 @@ function vertexHeight(x, z) {
         sm((a - 0.55) * 3) * 16) +
     65 * sm((n(x / 380 + 2, z / 380) - 0.46) * 3) * f
   )
+  // Keep the road and shoulders intact as the surrounding country changes.
+  if (b >= .52 && b <= 2.85) return surface
+  const offRoad = sm((abs(shoulder(x, z)) - 10) / 88)
+  if (b < .52) {
+    // Mineral pans collect in low basins, leaving raised islands intact.
+    const pan = sm((.52 - b) / .34) * (1 - sm((surface - 1) / 14))
+    return mix(surface, .16 + .14 * a + .04 * wash, offRoad * pan)
+  }
+  // Parallel lava ridges broken by cross-cutting ravines.
+  const basalt = sm((b - 2.85) / .8)
+  const fold = .009 * x + .004 * z + .68 * a
+  const ridge = sm((.37 - abs(fold - Math.round(fold))) / .32)
+  const breach = sm((n(x / 133, z / 95) - .18) / .54)
+  return surface + offRoad * basalt * breach * (21 * ridge + 5 * sm((ridge - .65) / .2))
 }
 function compaction(x, z) {
   const b = biome(x, z),
