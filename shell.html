@@ -1,31 +1,61 @@
-<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name=theme-color content="#b87a4b"><title>Ochre</title><style>
-html,body{margin:0;height:100%;background:#b87a4b;color:#f7ead6;font:12px/1.4 Arial,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}canvas{display:block}canvas[hidden]{display:none}
-#boot{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:#b87a4b;transition:opacity .9s ease}
-#boot h1{margin:0;font:500 clamp(22px,4vw,40px)/1 Arial,sans-serif;letter-spacing:.6em;padding-left:.6em}
-#boot p{position:absolute;bottom:12%;left:0;right:0;margin:0;text-align:center;font-size:11px;letter-spacing:.12em;opacity:.8}
-#boot button{background:none;color:inherit;font:inherit;letter-spacing:inherit;border:1px solid currentColor;border-radius:99px;padding:8px 18px;margin-top:14px;cursor:pointer}
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name=theme-color content="#000"><title>Ochre</title><style>
+html,body{margin:0;height:100%;background:#000;color:#e8e2d6;font:12px/1.4 Arial,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}canvas{display:block}canvas[hidden]{display:none}
+#boot{position:fixed;inset:0;z-index:20;background:#000;color:#d8d2c6;padding:calc(env(safe-area-inset-top) + 18px) 20px 20px calc(env(safe-area-inset-left) + 20px);font:13px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;transition:opacity .6s ease}
+#boot div{min-height:1.65em}
+#boot .dim{color:#8a857c}
+#boot .ok{color:#d9a56b}
+#boot .err{color:#e0806a}
+#boot i{display:inline-block;width:.6em;height:1.15em;vertical-align:-.2em;background:currentColor;animation:blink 1s steps(1) infinite}
+#boot button{background:none;color:#d9a56b;font:inherit;border:0;padding:0;cursor:pointer;text-decoration:underline}
 #boot.done{opacity:0;pointer-events:none}
-@media(prefers-reduced-motion:reduce){#boot{transition:none}}
+@keyframes blink{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){#boot{transition:none}#boot i{animation:none}}
 </style>
-<section id="boot" aria-label="Loading Ochre"><h1>OCHRE</h1><p hidden><span role="status"></span><br><button onclick="location.reload()">Retry</button></p></section>
+<section id="boot" aria-label="Loading Ochre" role="log"></section>
 <script>
 document.body.style.minHeight=innerHeight+"px";window.ochreBoot=(()=>{
- const panel=document.querySelector('#boot'),notice=panel.querySelector('p')
- let failed=false
- function stage(){}
+ const panel=document.querySelector('#boot'),cursor=document.createElement('i'),queue=[]
+ const instant=matchMedia('(prefers-reduced-motion:reduce)').matches
+ let failed=false,typing=false,current=null,currentKey=''
+ // Each line types itself out, one after another, like a terminal.
+ function pump(){
+  if(typing||!queue.length)return
+  const {text,cls,key,replace}=queue.shift()
+  let line=replace&&key===currentKey?current:null
+  if(!line){line=document.createElement('div');panel.appendChild(line)}
+  line.className=cls||'';current=line;currentKey=key
+  if(replace&&line.textContent){line.textContent=text;line.appendChild(cursor);return pump()}
+  typing=true;let i=0
+  const step=()=>{
+   i=instant?text.length:Math.min(text.length,i+2)
+   line.textContent=text.slice(0,i);line.appendChild(cursor)
+   if(i<text.length)setTimeout(step,14);else{typing=false;setTimeout(pump,60)}
+  }
+  step()
+ }
+ function print(text,cls,key=text,replace=false){queue.push({text,cls,key,replace});pump()}
+ function stage(text){
+  if(failed)return
+  const assets=/^Loading assets/.test(text)
+  print('> '+text.replace(' · ',' ').toLowerCase(),'',assets?'assets':text,assets)
+ }
  function fail(error){
   if(failed||!panel.isConnected)return
   console.error(error)
-  notice.querySelector('span').textContent=/webgl/i.test(String(error))?'WebGL unavailable':'Could not load'
-  notice.hidden=false
   failed=true
+  print('error: '+(/webgl/i.test(String(error))?'webgl unavailable':'could not load the desert'),'err')
+  const retry=document.createElement('div'),button=document.createElement('button')
+  button.textContent='retry';button.onclick=()=>location.reload()
+  setTimeout(()=>{retry.append('> ',button);panel.appendChild(retry)},500)
  }
  const paint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
  function finish(){
   if(failed)return
-  panel.classList.add('done')
-  setTimeout(()=>panel.remove(),750)
+  print('ready','ok')
+  const close=()=>{if(typing||queue.length)return setTimeout(close,80);setTimeout(()=>{panel.classList.add('done');setTimeout(()=>panel.remove(),650)},350)}
+  close()
  }
+ print('ochre','ok');print('an endless drive','dim')
  window.addEventListener('error',e=>{if(!window.launchOchre&&e.error)fail(e.error)})
  return {stage,fail,paint,finish}
 })()

@@ -18,7 +18,7 @@ const shell=await readFile('shell.html','utf8')
 await writeFile('dist/index.html',shell+`
  return import('/${script.slice('dist/'.length)}')
 }
-ochreBoot.paint().then(()=>window.launchOchre()).catch(ochreBoot.fail)
+ochreBoot.paint().then(()=>{ochreBoot.stage('Starting renderer');return ochreBoot.paint()}).then(()=>window.launchOchre()).catch(ochreBoot.fail)
 </script>
 `)
 await writeFile('dist/_headers',`/assets/*
