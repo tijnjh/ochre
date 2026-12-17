@@ -3,9 +3,8 @@ import * as T from 'three'
 import {ruins} from './ruins.mjs'
 import {spray} from './spray.mjs'
 import {vehicle} from './suspension.mjs'
-import {createTerrain} from './terrain/index.mjs'
+import {height as h,route,shoulder} from './terrain/index.mjs'
 import {noise as n} from './noise.mjs'
-const {height:h,route,shoulder}=createTerrain()
 const scene=new T.Scene(),vapor=new T.Texture(),iron=new T.MeshStandardMaterial()
 const update=ruins(scene,h,route,n,vapor)
 for(let j=-5;j<=6;j++){

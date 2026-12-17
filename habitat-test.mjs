@@ -7,7 +7,7 @@ assert(suitability('grass',2,wash,.5)>suitability('grass',2,slope,.5))
 for(const plant of ['grass','sage','yucca','snag']){
  assert.equal(suitability(plant,.1,wash,1),0)
  assert.equal(suitability(plant,2,{runoff:4.7,grade:.8},1),0)
- assert.equal(suitability(plant,2,catchment((x,z)=>-Math.abs(x)).sample(0,0),1),0)
+ assert.equal(suitability(plant,2,catchment(x=>-Math.abs(x)).sample(0,0),1),0)
 }
 for(let x=0;x<1000;x+=5)for(let z=0;z<200;z+=5)valley.sample(x,z)
 valley.prune(1000,0)

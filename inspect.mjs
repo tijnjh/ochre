@@ -9,6 +9,6 @@ scene.traverse(o=>{
  let a=key(i),b=key(i%3==2?i-2:i+1),e=[a,b].sort().join('/')
  m.set(e,(m.get(e)||0)+1);d.set(e,(d.get(e)||0)+(a<b?1:-1))
  }
- let bad=[...m].filter(([k,v])=>v!==2),rev=[...d.values()].filter(x=>x).length
+ let bad=[...m].filter(([,v])=>v!==2),rev=[...d.values()].filter(x=>x).length
  if(bad.length||rev)console.log(o.name,bad.length,rev,bad[0])
 })

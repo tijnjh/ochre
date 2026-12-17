@@ -55,7 +55,7 @@ export function vehicle(terrain,heading=0,compaction=()=>0,softness=()=>0,motor=
    groundOffset.y=height
   }
  }
- const state={yaw:heading,travel:0,impact:0,air:0,steer:0,tires:drive.wheelInfos.map(()=>({pressure:1,leak:0,grip:1,unloaded:0,slip:0,load:0})),quaternion:rigid.quaternion}
+ const state={yaw:heading,impact:0,air:0,steer:0,tires:drive.wheelInfos.map(()=>({pressure:1,leak:0,grip:1,unloaded:0,slip:0,load:0})),quaternion:rigid.quaternion}
  // Use Cannon suspension contacts with a sand friction budget based on
  // the current ray hit, lateral velocity and time under load.
  const velocity=new Vec3(),axle=new Vec3()
@@ -209,7 +209,6 @@ export function vehicle(terrain,heading=0,compaction=()=>0,softness=()=>0,motor=
    read()
    if(state.contacts===4&&up.y>.95&&Math.hypot(state.x-safe[0],state.z-safe[1])>9)safe=[state.x,state.z,state.yaw]
    state.onTrack?.(state.tires)
-   state.travel+=abs(state.v)*dt
    state.onChassisSound?.(state,dt,vel.y-vy,state.air)
    state.air=state.contacts?0:state.air+dt
    state.impact=max(state.impact*exp(-dt*10),min(1,max(0,vel.y-vy-.22)*1.5))

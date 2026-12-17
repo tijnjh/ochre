@@ -16,10 +16,8 @@ const photo=stills(r,c)
 document.body.append(r.domElement)
 onresize=()=>{photo.invalidate();r.setPixelRatio(Math.min(1.6,devicePixelRatio));r.setSize(innerWidth,innerHeight);c.aspect=innerWidth/innerHeight;c.updateProjectionMatrix()};onresize()
 r.shadowMap.enabled=true;r.shadowMap.type=T.PCFShadowMap
-import {createTerrain,groundMaterial,colors} from './terrain/index.mjs'
+import {height as roadHeight,biome,route,shoulder,channel,compaction,mount,groundMaterial,colors} from './terrain/index.mjs'
 import {noise as n,at,smooth as sm,mix,clamp as cl} from './noise.mjs'
-const terrain=createTerrain()
-const {height:roadHeight,biome,route,shoulder,channel,compaction}=terrain
 const {sin,cos,max,min,abs,PI}=Math
 function texture(size,fn){let data=new Uint8Array(size*size*4)
 for(let j=0;j<size;j++)for(let i=0;i<size;i++)data.set([...fn(i,j).map(v=>255*cl(v)),255].slice(0,4),4*(i+j*size))
@@ -75,7 +73,7 @@ const uni={storm:{value:0},moon:{value:new V},panorama:{value:panorama},sunTrans
 const ground=groundMaterial(uni,{
  map:surface(grit,true),normalMap:surface(relief),cliffColor,cliffNormals,gravelColor,gravelNormals
 })
-const land=terrain.mount(s,ground)
+const land=mount(s,ground)
 const gi=createGI(r,c,land.heights)
 let sky=new T.Mesh(new T.SphereGeometry(1600,48,32),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:uni,vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`
 varying vec3 v;uniform vec3 moon;uniform float storm;uniform vec3 sun,top,edge;uniform float day;uniform sampler2D cloudField,panorama;uniform vec2 windOffset;
@@ -394,7 +392,7 @@ function markVehicle(root){
 }
 import {desertFlora} from './desert.mjs'
 const landscape=desertFlora(s,roadHeight,n,biome,shoulder,channel)
-let keys={},x=0,z=0,yaw=0,v=0,t=12,look=-.48,pitch=0,dist=0,audio,engine
+let keys={},x=0,z=0,yaw=0,v=0,t=12,look=-.48,pitch=0,audio,engine
 const motor=drivetrain()
 let worldDetail
 const sceneryReady=field(s,roadHeight,route,shoulder,at,iron).then(update=>worldDetail=update)
@@ -525,7 +523,7 @@ function buildTouchUI(){
  fix.innerHTML='<svg viewBox="0 0 24 24"><path d="M14 7l4-4a6 6 0 0 0-7 7l-8 8 3 3 8-8a6 6 0 0 0 7-7l-4 4z"/></svg>'
  fix.onclick=()=>{if(abs(v)<.5)repair()}
  for(const el of [button,shutter,fix])el.addEventListener('pointerdown',e=>e.stopPropagation())
- button.onclick=()=>togglePhoto()
+ button.onclick=togglePhoto
  shutter.onclick=()=>photo.save()
  ring.hidden=knob.hidden=true
  const ui={
@@ -708,7 +706,7 @@ chassis.advance(dt,go,turn)
 capsized=abs(chassis.roll)>1.2&&abs(chassis.v)<2?capsized+dt:0
 if(capsized>2.5){capsized=0;tracks.reset();chassis.reset(chassis.centerX,chassis.centerZ,chassis.yaw);gi.film.reset()}
 if(now-lastSave>=500){checkpoint();lastSave=now}
-;({x,z,yaw,v,travel:dist}=chassis)
+;({x,z,yaw,v}=chassis)
 land.update(x,z)
 landscape(x,z,simulationTime,tracks,chassis)
 let y=chassis.y

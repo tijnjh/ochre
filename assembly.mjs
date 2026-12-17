@@ -1,19 +1,12 @@
 import * as T from 'three'
-import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import {car,wheels} from './fastback.mjs'
 import fs from 'node:fs'
-const src=fs.readFileSync('fastback.js','utf8')
-const model=src.slice(src.indexOf('const car=new'),src.indexOf('let dustTex='))
-const car=new Function('T','RoundedBoxGeometry',`
-const s=new T.Scene,V=T.Vector3,{cos,sin,PI,min,max,abs}=Math,sm=x=>{x=max(0,min(1,x));return x*x*(3-2*x)},surface=()=>null,oxide=null,pits=null
-${model}
-return {car,iron,steel,glass,red,rubber,wheels}
-`)(T,RoundedBoxGeometry)
-car.car.updateMatrixWorld()
+car.updateMatrixWorld()
 let data={}
-car.car.traverse(o=>{
+car.traverse(o=>{
  if(!o.isMesh)return
- let name=Object.keys(car).find(k=>car[k]===o.material)||(o.material.isMeshBasicMaterial?'headlight':'black')
- if(car.wheels.includes(o.parent))name='Wheel'+car.wheels.indexOf(o.parent)+'_'+name
+ const wheel=wheels.indexOf(o.parent)
+ const name=wheel<0?o.name:'Wheel'+wheel+'_'+o.name
  let m=data[name]??={verts:[],ids:[]},start=m.verts.length/3
  let g=o.geometry.clone().applyMatrix4(o.matrixWorld),p=g.attributes.position
 

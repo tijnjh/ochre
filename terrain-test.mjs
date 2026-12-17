@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import { sandTracks } from './tracks.mjs'
 import * as T from 'three'
-import { createTerrain, groundMaterial } from './terrain/index.mjs'
+import { height, mount, groundMaterial } from './terrain/index.mjs'
 
-const terrain = createTerrain()
 const near = (a, b, epsilon = 1e-4) => assert(Math.abs(a - b) < epsilon, `${a} differs from ${b}`)
 // Captured before extraction, including the outcrop and a negative tile.
 for (const [x, z, y] of [
@@ -12,12 +11,12 @@ for (const [x, z, y] of [
   [135, -270, 93.20273047004082],
   [672.4, 222.7, 11.83467604376599]
 ]) {
-  near(terrain.height(x, z), y, 1e-9)
+  near(height(x, z), y, 1e-9)
 }
 
 const scene = new T.Scene()
 const material = groundMaterial({}, { map: new T.Texture(), normalMap: new T.Texture() })
-const land = terrain.mount(scene, material)
+const land = mount(scene, material)
 function tile(x, z) {
   let result
   land.forEachNearby(new T.Vector3(x, 0, z), 1, (geometry) => {
@@ -40,13 +39,13 @@ for (let i = 0; i < coarse.index.count; i += 3) {
   const centre = new T.Vector3()
   for (let j = 0; j < 3; j++) centre.add(new T.Vector3().fromBufferAttribute(p, coarse.index.getX(i + j)))
   centre.divideScalar(3)
-  near(terrain.height(centre.x - 480, centre.z), centre.y)
+  near(height(centre.x - 480, centre.z), centre.y)
 }
 for (let j = 0; j <= 144; j++) {
   const fine = edge.attributes.position
   const k = j * 145
   near(fine.getX(k) - 320, -400)
-  near(fine.getY(k), terrain.height(-400, fine.getZ(k)))
+  near(fine.getY(k), height(-400, fine.getZ(k)))
   near(edge.attributes.uv.getX(k), coarse.attributes.uv.getX(48))
 }
 

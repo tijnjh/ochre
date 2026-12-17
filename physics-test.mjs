@@ -24,8 +24,7 @@ for(let i=0;i<540;i++){
 }
 console.log({flight,clearance,bump,settled:ramp.y})
 assert(flight>.1&&clearance>.1&&ramp.contacts===4&&Math.abs(ramp.y)<.01)
-import {createTerrain} from './terrain/index.mjs'
-const {height:desert}=createTerrain()
+import {height as desert} from './terrain/index.mjs'
 for(let angle of [0,.45,-.5,1.3]){
  const sim=vehicle(desert,angle)
  let air=0,deep=0,clear=0,attitude=0
