@@ -635,7 +635,7 @@ function lines(x,z){
  }}
 import {desertFlora} from './desert.mjs'
 const landscape=desertFlora(s,roadHeight,n,biome,shoulder)
-let keys={},x=0,z=0,yaw=0,v=0,t=17.28,look=-.48,pitch=0,dist=0,audio,engine
+let keys={},x=0,z=0,yaw=0,v=0,t=12,look=-.48,pitch=0,dist=0,audio,engine
 let gear=0,rpm=780,shift=0
 import {chassisAudio} from './chassis-audio.mjs'
 function sound(){
@@ -683,29 +683,113 @@ function sound(){
 let previousView,resumeSound=false,started=false
 function togglePhoto(){
  if(!started)return
- const hud=document.querySelector('aside')
  if(!photo.active){
-  previousView={look,pitch,hidden:hud.hidden}
-  hud.hidden=true
+  previousView={look,pitch}
   resumeSound=audio?.state==='running'
   if(resumeSound)audio.suspend()
   pitch=-.11
  }else{
-  look=previousView.look;pitch=previousView.pitch;hud.hidden=previousView.hidden
+  look=previousView.look;pitch=previousView.pitch
   if(resumeSound)audio.resume()
  }
  photo.toggle()
  gi.film.reset()
  keys={}
+ releaseTouch()
+ touchUI?.sync()
 }
 onwheel=e=>{if(photo.active){e.preventDefault();photo.zoom(e.deltaY)}}
 onkeydown=e=>{
  if(e.code==='KeyP'||(photo.active&&e.code==='Escape')){if(!e.repeat)togglePhoto();return}
  if(photo.active){if(e.code==='Enter'&&!e.repeat)photo.save();return}
- if(!e.repeat&&e.code==="KeyC")gi.film.toggle();if(!e.repeat&&e.code==="KeyR"){tracks.reset();chassis.recover();gi.film.reset()}if(!e.repeat&&e.code=='KeyG')gi.toggle();keys[e.code]=1;if(!e.repeat&&e.code=='KeyH')document.querySelector('aside').hidden=!document.querySelector('aside').hidden;if(!e.repeat&&e.code=='KeyM'&&audio)audio.state=='running'?audio.suspend():audio.resume();if(e.code!='KeyM')sound()}
+ keys[e.code]=1;sound()}
 onkeyup=e=>keys[e.code]=0;onblur=()=>keys={}
 onpointerdown=()=>{if(!photo.active)sound()}
-onpointermove=e=>{if(e.buttons){photo.invalidate();look-=e.movementX*.006;pitch=Math.min(.65,max(photo.active?-.38:-.14,pitch+e.movementY*.004))}}
+
+// Touch: left thumb is an analog stick, right thumb looks around. Built on the
+// first touch only, so mouse and keyboard play is unchanged.
+const touch={go:0,turn:0,stick:null,lookId:null,points:new Map(),pinch:0}
+let touchUI=null
+function releaseTouch(){
+ touch.go=touch.turn=0;touch.stick=touch.lookId=null;touch.points.clear();touch.pinch=0
+ touchUI?.knob(null)
+}
+function buildTouchUI(){
+ const css=document.createElement('style')
+ css.textContent=`.tc{position:fixed;z-index:5;display:grid;place-items:center;border-radius:50%;color:#fff;border:1.5px solid #ffffffa8;background:#0000001f;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);padding:0;touch-action:none}
+.tc svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.tc[hidden]{display:none}
+#tc-photo{width:42px;height:42px;top:calc(env(safe-area-inset-top) + 16px);right:calc(env(safe-area-inset-right) + 16px)}
+#tc-shutter{width:64px;height:64px;bottom:calc(env(safe-area-inset-bottom) + 28px);left:50%;margin-left:-32px;border-width:3px;background:#ffffff26}
+#tc-ring,#tc-knob{pointer-events:none;border-radius:50%;position:fixed;z-index:4}
+#tc-ring{width:112px;height:112px;margin:-56px 0 0 -56px;border:1.5px solid #ffffff59}
+#tc-knob{width:44px;height:44px;margin:-22px 0 0 -22px;background:#ffffff4d}`
+ document.head.appendChild(css)
+ const camera='<svg viewBox="0 0 24 24"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13.2" r="3.4"/></svg>'
+ const close='<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+ const make=(tag,id,label)=>{const el=document.createElement(tag);el.id=id;if(label){el.className='tc';el.setAttribute('aria-label',label)}document.body.appendChild(el);return el}
+ const button=make('button','tc-photo','Photo mode'),shutter=make('button','tc-shutter','Save photo'),ring=make('div','tc-ring'),knob=make('div','tc-knob')
+ for(const el of [button,shutter])el.addEventListener('pointerdown',e=>e.stopPropagation())
+ button.onclick=()=>togglePhoto()
+ shutter.onclick=()=>photo.save()
+ ring.hidden=knob.hidden=true
+ const ui={
+  sync(){button.innerHTML=photo.active?close:camera;button.setAttribute('aria-label',photo.active?'Close photo mode':'Photo mode');shutter.hidden=!photo.active},
+  knob(stick,dx=0,dy=0){
+   ring.hidden=knob.hidden=!stick
+   if(!stick)return
+   ring.style.left=stick.x+'px';ring.style.top=stick.y+'px'
+   knob.style.left=stick.x+dx+'px';knob.style.top=stick.y+dy+'px'
+  }
+ }
+ ui.sync()
+ return ui
+}
+const STICK=50
+addEventListener('pointerdown',e=>{
+ if(e.pointerType!=='touch'||!started)return
+ touchUI??=buildTouchUI()
+ touch.points.set(e.pointerId,{x:e.clientX,y:e.clientY})
+ if(photo.active){
+  if(touch.points.size===2){const [a,b]=touch.points.values();touch.pinch=Math.hypot(a.x-b.x,a.y-b.y)}
+  return
+ }
+ if(!touch.stick&&e.clientX<innerWidth/2){touch.stick={id:e.pointerId,x:e.clientX,y:e.clientY};touchUI.knob(touch.stick)}
+ else if(touch.lookId===null)touch.lookId=e.pointerId
+})
+addEventListener('pointermove',e=>{
+ const last=touch.points.get(e.pointerId)
+ if(e.pointerType!=='touch'||!last)return
+ const dx=e.clientX-last.x,dy=e.clientY-last.y
+ last.x=e.clientX;last.y=e.clientY
+ if(photo.active){
+  if(touch.points.size>=2){
+   const [a,b]=touch.points.values(),d=Math.hypot(a.x-b.x,a.y-b.y)
+   if(touch.pinch)photo.zoom((touch.pinch-d)*4)
+   touch.pinch=d
+  }else{photo.invalidate();look-=dx*.008;pitch=Math.min(.65,max(-.38,pitch+dy*.005))}
+  return
+ }
+ if(touch.stick?.id===e.pointerId){
+  let ox=e.clientX-touch.stick.x,oy=e.clientY-touch.stick.y
+  const length=Math.hypot(ox,oy)
+  if(length>STICK){ox*=STICK/length;oy*=STICK/length}
+  const axis=u=>abs(u)<.14?0:Math.sign(u)*(abs(u)-.14)/.86
+  touch.go=axis(-oy/STICK);touch.turn=axis(-ox/STICK)
+  touchUI.knob(touch.stick,ox,oy)
+ }else if(touch.lookId===e.pointerId){look-=dx*.008;pitch=Math.min(.65,max(-.14,pitch+dy*.005))}
+})
+function liftTouch(e){
+ if(e.pointerType!=='touch'||!touch.points.delete(e.pointerId))return
+ touch.pinch=0
+ if(touch.stick?.id===e.pointerId){touch.stick=null;touch.go=touch.turn=0;touchUI.knob(null)}
+ if(touch.lookId===e.pointerId)touch.lookId=null
+ if(!photo.active&&audio?.state==='suspended')audio.resume()
+}
+addEventListener('pointerup',liftTouch)
+addEventListener('pointercancel',liftTouch)
+addEventListener('blur',releaseTouch)
+onpointermove=e=>{if(e.pointerType!=='touch'&&e.buttons){photo.invalidate();look-=e.movementX*.006;pitch=Math.min(.65,max(photo.active?-.38:-.14,pitch+e.movementY*.004))}}
 
 const vapor=texture(128,(i,j)=>{
  const grain=.3+.65*n(i/27,j/27)+.28*n(i/9,j/9)+.16*n(i/4,j/4)
@@ -713,7 +797,6 @@ const vapor=texture(128,(i,j)=>{
 })
 let dust=Array.from({length:192},()=>{let o=new T.Sprite(new T.SpriteMaterial({map:vapor,transparent:true,depthWrite:false,color:0xe9b178}));s.add(o);o.life=0;return o})
 let prev=0,cam=0,cy,boom=8.05,bank=0,sway=0
-const $=id=>document.getElementById(id)
 function roadHeight(x,z){
  let d=160/48,u=Math.floor(x/d)*d,w=Math.floor(z/d)*d,a=(x-u)/d,b=(z-w)/d
  let r=h(u+d,w),l=h(u,w+d)
@@ -762,14 +845,8 @@ restoreLocation(chassis)
 // Settle the suspension before the first exposure, without emitting tire marks.
 for(let step=0;step<5;step++)chassis.advance(.1,0,0)
 cam=chassis.yaw
-let lastSave=0
-const saveNotice=document.createElement('div')
-saveNotice.style.cssText='position:fixed;top:12%;width:100%;text-align:center;pointer-events:none'
-document.body.appendChild(saveNotice)
-function checkpoint(){
- const message=saveLocation(chassis)?'':'Saving unavailable · Open the game in a regular browser tab'
- if(saveNotice.textContent!==message)saveNotice.textContent=message
-}
+let lastSave=0,capsized=0
+function checkpoint(){saveLocation(chassis)}
 window.addEventListener('blur',checkpoint)
 window.addEventListener('pagehide',checkpoint)
 
@@ -817,8 +894,12 @@ function frame(now){
  prev=now
  if(photo.active&&photo.ready){requestAnimationFrame(frame);return}
  simulationTime+=dt*1000
-let go=(keys.KeyW||keys.ArrowUp||0)-(keys.KeyS||keys.ArrowDown||0),turn=(keys.KeyA||keys.ArrowLeft||0)-(keys.KeyD||keys.ArrowRight||0)
+const unit=u=>Math.max(-1,Math.min(1,u))
+let go=unit((keys.KeyW||keys.ArrowUp||0)-(keys.KeyS||keys.ArrowDown||0)+touch.go),turn=unit((keys.KeyA||keys.ArrowLeft||0)-(keys.KeyD||keys.ArrowRight||0)+touch.turn)
 chassis.advance(dt,go,turn)
+// No recover key: right the car in place after it has lain on its side for a moment.
+capsized=abs(chassis.roll)>1.2&&abs(chassis.v)<2?capsized+dt:0
+if(capsized>2.5){capsized=0;tracks.reset();chassis.reset(chassis.centerX,chassis.centerZ,chassis.yaw);gi.film.reset()}
 if(now-lastSave>=500){checkpoint();lastSave=now}
 ;({x,z,yaw,v,travel:dist}=chassis)
 stream(x,z)
@@ -848,7 +929,6 @@ if(!photo.active||!now)motionMaterials.get(red).emissiveIntensity=go*v<-.65?3.8:
 underbody.set(x,z,yaw,y)
 chassisSlope.set(sin(chassis.roll),-sin(chassis.pitch))
 if(engine&&!photo.active)engine(dt,abs(v),go*v>=0?abs(go):0)
-if(dist>3)$('help').style.opacity=0
 cam+=(yaw-cam)*(1-Math.exp(-dt*(5.6-1.6*sm(abs(v)/32))))
 if(!photo.active&&abs(v)>1){look*=Math.exp(-dt*2);pitch*=Math.exp(-dt*2)}
 // A damped boom trails cornering loads and eases back under acceleration.
@@ -875,7 +955,7 @@ if(photo.active){
  c.lookAt(x,y+1.32,z)
  photo.before()
 }else c.rotateZ(bank)
-t=(t+dt*(keys.KeyT?1.8:1/50))%24
+t=(t+dt/50)%24
 let angle=(t-6)*PI/12,e=sin(angle),day=sm((e+.14)/.24),gold=sm((e+.09)/.18)*(1-sm((e-.08)/.54))
 let sun=uni.sun.value.set(-.22*cos(angle)-.57*max(0,e),e,.93*cos(angle)).normalize()
 sky.position.copy(c.position);uni.day.value=day
@@ -892,9 +972,6 @@ motionMaterials.get(headlamp).emissiveIntensity=(1-day)*2.1+.05
 sampleGround(dt,x,z,sun)
 const zone=biome(x,z),k=Math.floor(zone)
 if(!photo.active)throwSand(dt,day,colors[k].clone().lerp(colors[k+1],zone-k),sun,c.position,abs(go))
-$('place').textContent=['THE SALT PAN','AMBER DUNES','COPPER BASIN','RED MESA','CINDER FIELDS'][Math.round(biome(x,z))]
-$('speed').textContent=String(Math.round(abs(v)*3.6)).padStart(3,'0')
-$('time').textContent=[Math.floor(t),Math.floor(t%1*60)].map(i=>String(i).padStart(2,'0')).join(' : ')
 tracks.draw()
 bodywork.reflect(car,s.fog,simulationTime)
 gi.render(s,simulationTime*.001,abs(v),day,sun,car)

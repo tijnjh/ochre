@@ -1,54 +1,28 @@
-<!doctype html><meta charset=utf-8><title>Ochre — Endless Drive</title><style>
-body{margin:0;background:#211917;color:#fff4db;font:11px Arial;letter-spacing:3px;overflow:hidden}canvas{display:block}canvas[hidden]{display:none}aside{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse,transparent 52%,#19090744);text-shadow:0 1px 5px #25140799}header,footer{position:absolute;left:4%;right:4%;display:flex;align-items:center;justify-content:space-between}header{top:6%}footer{bottom:6%}b{font:900 italic 25px Arial;letter-spacing:5px}strong{font:italic 36px Arial;letter-spacing:1px}small{opacity:.8}#help{transition:opacity 2s}kbd{border:1px solid #fff9;border-radius:4px;padding:5px;letter-spacing:1px;margin:4px} 
-footer{white-space:nowrap}@media(max-width:850px){#help{position:absolute;bottom:60px;width:100%;text-align:center;letter-spacing:1px;font-size:10px}}@media(max-width:490px){#help{white-space:normal;line-height:3}}
-</style><aside><header><b>OCHRE</b><span id="place"></span></header><footer><div><strong id="speed">000</strong> KM/H</div><div id="help"><kbd>W A S D</kbd> DRIVE　 <kbd>DRAG</kbd> LOOK　 <kbd>T</kbd> TIME　 <kbd>R</kbd> RECOVER　 <kbd>H</kbd> HUD　 <kbd>P</kbd> PHOTO</div><span id="time"></span></footer></aside>
-<style>
-#boot{position:fixed;inset:0;z-index:20;overflow:hidden;background:radial-gradient(ellipse at 63% 55%,#ffd294 0%,#d98d58 34%,#9a6554 63%,#443e42 100%);transition:opacity .7s ease}
-#boot svg{position:absolute;width:100%;height:100%;inset:0}
-#boot h1{position:absolute;top:24%;left:50%;transform:translateX(-50%);margin:0;font:italic 800 clamp(38px,8vw,112px)/1 Arial;letter-spacing:.23em;padding-left:.23em;text-shadow:0 2px 24px #662d0b32}
-#boot .status{position:absolute;bottom:10%;left:50%;transform:translateX(-50%);width:min(78vw,360px);text-align:center;text-transform:uppercase;font-size:10px;line-height:1.6}
-#boot .rail{height:2px;background:#ffe7c42b;margin-top:18px;overflow:hidden}
-#boot .rail div{height:100%;background:#ffdfb6;transform-origin:left;transform:scaleX(.04);transition:transform .4s}
-#boot button{background:none;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;border:1px solid #fff4db88;padding:9px 16px;margin-top:12px;cursor:pointer}
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name=theme-color content="#b87a4b"><title>Ochre</title><style>
+html,body{margin:0;height:100%;background:#b87a4b;color:#f7ead6;font:12px/1.4 Arial,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}canvas{display:block}canvas[hidden]{display:none}
+#boot{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:#b87a4b;transition:opacity .9s ease}
+#boot h1{margin:0;font:500 clamp(22px,4vw,40px)/1 Arial,sans-serif;letter-spacing:.6em;padding-left:.6em}
+#boot p{position:absolute;bottom:12%;left:0;right:0;margin:0;text-align:center;font-size:11px;letter-spacing:.12em;opacity:.8}
+#boot button{background:none;color:inherit;font:inherit;letter-spacing:inherit;border:1px solid currentColor;border-radius:99px;padding:8px 18px;margin-top:14px;cursor:pointer}
 #boot.done{opacity:0;pointer-events:none}
-@media(prefers-reduced-motion:reduce){#boot,#boot .rail div{transition:none}}
+@media(prefers-reduced-motion:reduce){#boot{transition:none}}
 </style>
-<section id="boot" aria-label="Loading Ochre">
-<svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-<defs>
-<linearGradient id="sand" x2="0.15" y2="1"><stop stop-color="#f3ae68"/><stop offset="1" stop-color="#7c3728"/></linearGradient>
-<linearGradient id="shade" x2="0" y2="1"><stop stop-color="#63372e"/><stop offset="1" stop-color="#201a19"/></linearGradient>
-</defs>
-<circle cx="887" cy="447" r="52" fill="#fff1bc"/>
-<path fill="#ad6151" opacity=".39" d="M0 449Q204 390 381 493T790 487T1200 451T1440 465V900H0Z"/>
-<path fill="#aa5e40" d="M0 531Q230 442 541 547C919 657 932 421 1440 489V900H0Z"/>
-<path fill="url(#sand)" d="M0 422C346 428 463 663 882 557Q1090 482 1440 560V900H0Z"/>
-<path fill="url(#shade)" d="M0 545Q220 506 452 603C743 706 1008 470 1440 499V900H0Z"/>
-<path fill="#1e1919" opacity=".6" d="M0 573C470 589 770 833 1440 580V900H0Z"/>
-</svg>
-<h1>OCHRE</h1>
-<div class="status"><span id="phase" role="status">Loading game</span><div class="rail"><div id="fill"></div></div><button hidden onclick="location.reload()">Retry</button></div>
-</section>
+<section id="boot" aria-label="Loading Ochre"><h1>OCHRE</h1><p hidden><span role="status"></span><br><button onclick="location.reload()">Retry</button></p></section>
 <script>
 document.body.style.minHeight=innerHeight+"px";window.ochreBoot=(()=>{
- const panel=document.querySelector('#boot'),phase=document.querySelector('#phase'),fill=document.querySelector('#fill')
+ const panel=document.querySelector('#boot'),notice=panel.querySelector('p')
  let failed=false
- function stage(text,fraction){
-  if(failed)return
-  phase.textContent=text
-  fill.style.transform='scaleX('+fraction+')'
- }
+ function stage(){}
  function fail(error){
   if(failed||!panel.isConnected)return
   console.error(error)
-  stage(/webgl/i.test(String(error))?'WebGL unavailable. Check hardware acceleration.':'Could not load the desert',1)
+  notice.querySelector('span').textContent=/webgl/i.test(String(error))?'WebGL unavailable':'Could not load'
+  notice.hidden=false
   failed=true
-  panel.querySelector('button').hidden=false
  }
  const paint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
  function finish(){
   if(failed)return
-  stage('Ready',1)
   panel.classList.add('done')
   setTimeout(()=>panel.remove(),750)
  }
