@@ -48,7 +48,11 @@ export function detailTerrain(height, noise, shoulder) {
       const water = basin.sample(x, z)
       const edge = Math.min(1, i / 5, j / 5, (N - i) / 5, (N - j) / 5)
       const depth = Math.min(0.085, Math.max(0, water.runoff - 2.7) * 0.036) * Math.min(1, water.grade * 7)
-      const relief = (noise(x * 0.82, z * 0.89) - 0.5) * 0.064 - depth
+      // Scour channels and expose gravel in the same drainage paths.
+      const scour = T.MathUtils.smoothstep(water.runoff, 2.7, 5.4) * edge * (1 - g.attributes.aeolian.getX(k))
+      const river = g.attributes.riverBed
+      river.setX(k, Math.max(river.getX(k), scour))
+      const relief = (noise(x * 0.82, z * 0.89) - 0.5) * 0.064 - depth * (1 + 0.45 * scour)
       p.setY(
         k,
         sample(base.attributes.position, 1) +

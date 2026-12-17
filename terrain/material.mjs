@@ -111,6 +111,12 @@ export function groundMaterial(
  vec2 wallZ=vec2(metres.x,bedding)/10.3;
  vec2 warp=vec2(terrainNoise(wallX*.7),terrainNoise(wallZ*.83));
  float strata=terrainNoise(vec2(dot(metres,vec2(.048,.031))+warp.x,bedding*.32+warp.y*2.));
+ // Fold the beds slowly across the landscape. Thin seams fade at distance.
+ float layer=elevation+.026*metres.x-.017*metres.y+4.*terrainNoise(metres*.006)+.11*wash;
+ float mineral=terrainNoise(vec2(layer*.31,4.7));
+ float seamPhase=layer*.72+.34*mineral;
+ float seamWidth=1.-smoothstep(.07,.38,fwidth(seamPhase));
+ float seam=(1.-smoothstep(.015,.11,abs(fract(seamPhase)-.5)))*seamWidth;
  float exposure=1.-faceN.y-.16*duneCover+.105*(wash-.5)+.07*(breakup-.5)+.09*(strata-.5);
  float bedrock=smoothstep(.115,.245,exposure);
  wallX+=warp*.37;
@@ -161,6 +167,7 @@ export function groundMaterial(
  float sweep=terrainNoise(metres*vec2(.044,.018)+elevation*.092);
  diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.86,.64,.46),vec3(1.09,.94,.78),sweep),duneCover);
  vec3 stoneTint=mix(vec3(.86,.87,.96),vec3(1.16,.98,.85),smoothstep(.06,.68,vColor.r));
+ stoneTint*=mix(vec3(.81,.66,.54),vec3(1.13,1.08,1.02),mineral)*(1.-.26*seam);
  diffuseColor.rgb=mix(diffuseColor.rgb,rock*stoneTint*(.57+.56*strata+.28*broad),bedrock);
  // Wind has filled most of a former trail crossing the current road.
  float oldLane=abs(mod(metres.y-.37*metres.x+5.*sin(metres.x*.053)+115.,230.)-115.);
@@ -181,6 +188,7 @@ export function groundMaterial(
  vec2 slopeXZ=stoneSlope*max(gravel,talus)*.63+vec2(.174,.108)*(1.-road)*ripSlope*strength;
  normal=normalize(normal+mat3(viewMatrix)*vec3(slopeXZ.x,0.,slopeXZ.y));
  vec3 relief=mix(vec3(nz,0.),vec3(0.,nx.y,nx.x),side);
+ relief.y+=.21*seam*sign(fract(seamPhase)-.5);
  relief-=faceN*dot(faceN,relief);
  normal=normalize(mix(normal,mat3(viewMatrix)*(faceN+relief*.92),bedrock));
  `

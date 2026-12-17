@@ -7,7 +7,8 @@ import {sandTracks} from './tracks.mjs'
 import {vehicle} from './suspension.mjs'
 import {salvage} from './salvage.mjs'
 import {grounding} from './grounding.mjs'
-import {sunlight} from './sunlight.mjs'
+import {horizon,mountainsGLSL} from './horizon.mjs'
+import {sunlight,localSun} from './sunlight.mjs'
 import {createGI} from './illumination.js'
 import * as T from 'three'
 const r=new T.WebGLRenderer({antialias:true}),s=new T.Scene,c=new T.PerspectiveCamera(59,1,.08,2300),V=T.Vector3,C=T.Color
@@ -69,7 +70,8 @@ function cloudTransmission(x,y,z,sun){
 }
 const panorama=surface(cloudPhoto)
 panorama.wrapT=T.ClampToEdgeWrapping
-const uni={storm:{value:0},moon:{value:new V},panorama:{value:panorama},sunTransmission:{value:1},cloudField:{value:cloudField},windOffset:{value:new T.Vector2()},sun:{value:new V},top:{value:new C},edge:{value:s.fog.color},day:{value:1}}
+const ranges=horizon()
+const uni={skyline:{value:ranges.texture},clearSun:{value:new C},storm:{value:0},moon:{value:new V},panorama:{value:panorama},cloudField:{value:cloudField},windOffset:{value:new T.Vector2()},sun:{value:new V},top:{value:new C},edge:{value:s.fog.color},day:{value:1}}
 const ground=groundMaterial(uni,{
  map:surface(grit,true),normalMap:surface(relief),cliffColor,cliffNormals,gravelColor,gravelNormals
 })
@@ -77,8 +79,7 @@ const land=mount(s,ground)
 const gi=createGI(r,c,land.heights)
 let sky=new T.Mesh(new T.SphereGeometry(1600,48,32),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:uni,vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`
 varying vec3 v;uniform vec3 moon;uniform float storm;uniform vec3 sun,top,edge;uniform float day;uniform sampler2D cloudField,panorama;uniform vec2 windOffset;
-float hash(vec2 p){return fract(sin(dot(p,vec2(23.41,47.53)))*43215.3);}
-float noise(vec2 p){vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+1.),u.x),u.y);}
+${mountainsGLSL}
 void main(){vec3 d=normalize(v);float y=max(0.,d.y),a=length(d-sun);vec3 col=mix(edge,top,1.-exp(-y*3.55));
 // Single scattering with wavelength-dependent extinction and a forward Mie lobe.
 float mu=dot(d,sun),g=.76;
@@ -126,14 +127,7 @@ if(disc<1.){
  col+=vec3(.79,.85,1.)*max(0.,dot(surface,sun))*(1.-cloud)*smoothstep(0.,.04,y);
 }
 col=mix(col,edge,storm*.91);
-vec2 dir=d.xz/max(length(d.xz),.0001);
- for(int layer=0;layer<3;layer++){
- float l=float(layer);
- vec2 q=dir*6.+l*71.;
- float ridge=.018+.098*noise(q)+.051*noise(q*3.1)+.022*noise(q*10.)+.007*noise(q*34.)-.029*l;
- vec3 mountain=mix(edge,top,.1+l*.045)+vec3(.66,.49,.30)*day*exp(-a*4.8);
- col=mix(col,mountain,(1.-smoothstep(ridge-.008,ridge+.002,d.y))*.38);
- }
+col=mountains(col,d,exp(-a*4.8));
  gl_FragColor=vec4(col,1.);
 #include <colorspace_fragment>
 }`}))
@@ -782,7 +776,12 @@ s.fog.color.set('#101a2d').lerp(new C('#f5e1c2'),day).lerp(new C('#f2b477'),gold
 s.fog.color.lerp(new C(0xc99a69).multiplyScalar(.09+.78*day),storm*.86)
 s.fog.density=.039*storm+hazeDensity+gold*.00085+(1-day)*.0018
 ambient.intensity=.04+.075*max(0,moon.y)*(1-moon.dot(sun))*.5+day*.73;ambient.color.set('#839ee0').lerp(new C('#c0cde0'),day).lerp(new C('#abcbee'),midday)
-light.color.set('#ffebcb').lerp(new C('#ffbf80'),gold).lerp(new C('#fff5e6'),midday);car.children.forEach(o=>{if(o.isSpotLight)o.intensity=(1-day)*115*(damage.getComponent(o.position.x<0?0:2)>.42?0:1)});uni.sunTransmission.value=cloudTransmission(x,y,z,sun);light.intensity=(1-.81*storm)*day*4.8*uni.sunTransmission.value;light.target.position.copy(car.position);light.position.copy(car.position).addScaledVector(sun,60)
+light.color.set('#ffebcb').lerp(new C('#ffbf80'),gold).lerp(new C('#fff5e6'),midday);car.children.forEach(o=>{if(o.isSpotLight)o.intensity=(1-day)*115*(damage.getComponent(o.position.x<0?0:2)>.42?0:1)})
+ranges.update(x,z)
+const direct=(1-.81*storm)*day*4.8*ranges.sunlight(y+1,sun)
+uni.clearSun.value.copy(light.color).multiplyScalar(direct)
+light.intensity=direct*cloudTransmission(x,y,z,sun)*localSun(roadHeight,x,y+1,z,sun)
+light.target.position.copy(car.position);light.position.copy(car.position).addScaledVector(sun,60)
 motionMaterials.get(headlamp).emissiveIntensity=(1-day)*2.1+.05
 sampleGround(dt,x,z,sun)
 const zone=biome(x,z),k=Math.floor(zone)
