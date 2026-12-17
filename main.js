@@ -131,8 +131,13 @@ ground.onBeforeCompile=shader=>{
  vec2 gravelUV=metres*.39+.12*vec2(broad,wash);
  vec3 fine=texture2D(map,vMapUv).rgb;
  vec3 stones=texture2D(gravelColor,gravelUV).rgb;
- float wind=metres.x*3.35+metres.y*2.08+wash*.85+broad*3.4+breakup*.09;
- float ripple=sin(6.283*wind);
+ // Sand waves bend around the local slope. A second harmonic makes
+ // a narrow lee side and a broad face towards the prevailing wind.
+ float wind=dot(metres,vec2(4.08,2.52))+wash*.77+broad*4.4+breakup*.092+elevation*.86;
+ float phase=6.283*wind;
+ float fineBand=1.-smoothstep(.09,.26,fwidth(wind));
+ float ripSlope=cos(phase)+.47*cos(phase*2.+.75)*fineBand;
+ float ripple=sin(phase)+.23*sin(phase*2.+.75)*fineBand;
  float strength=(1.-gravel)*(1.-smoothstep(.15,.55,fwidth(wind)))*mix(smoothstep(.16,.66,broad),1.,duneCover);
  vec2 oblique=mat2(.8,.6,-.6,.8)*vMapUv*.673;
  vec3 sand=mix(fine,texture2D(map,oblique).rgb,.17+.62*wash)*2.78;
@@ -190,6 +195,9 @@ ground.onBeforeCompile=shader=>{
  diffuseColor.rgb=mix(diffuseColor.rgb,shingle*.74,talus*.8);
  `).replace('#include <color_fragment>',`
  #include <color_fragment>
+ // Warm, sorted grains collect in the troughs of the dune field.
+ float sweep=terrainNoise(metres*vec2(.044,.018)+elevation*.092);
+ diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.86,.64,.46),vec3(1.09,.94,.78),sweep),duneCover);
  vec3 stoneTint=mix(vec3(.86,.87,.96),vec3(1.16,.98,.85),smoothstep(.06,.68,vColor.r));
  diffuseColor.rgb=mix(diffuseColor.rgb,rock*stoneTint*(.57+.56*strata+.28*broad),bedrock);
  diffuseColor.rgb*=1.-crust*.46;
@@ -200,7 +208,7 @@ ground.onBeforeCompile=shader=>{
  #include <normal_fragment_maps>
  normal=normalize(mix(normal,nonPerturbedNormal,.62*road));
  vec2 stoneSlope=texture2D(gravelNormals,gravelUV).xy*2.-1.;
- vec2 slopeXZ=stoneSlope*max(gravel,talus)*.63+vec2(.095,.042)*(1.-road)*cos(6.283*wind)*strength;
+ vec2 slopeXZ=stoneSlope*max(gravel,talus)*.63+vec2(.174,.108)*(1.-road)*ripSlope*strength;
  normal=normalize(normal+mat3(viewMatrix)*vec3(slopeXZ.x,0.,slopeXZ.y));
  vec3 relief=mix(vec3(nz,0.),vec3(0.,nx.y,nx.x),side);
  relief-=faceN*dot(faceN,relief);
@@ -213,7 +221,8 @@ ground.onBeforeCompile=shader=>{
   float glare=hazeDay*exp(-length(airRay-hazeSun)*4.8);
   vec3 air=mix(fogColor,hazeTop,.85*high);
   air=mix(air,vec3(.50,.615,.69),.32*hazeDay*smoothstep(.12,.55,hazeSun.y)*smoothstep(40.,245.,vFogDepth))+vec3(.66,.49,.30)*glare;
-  float opticalDepth=fogDensity*vFogDepth;
+  // Keep distant crests legible above the heavier dust pooled in hollows.
+  float opticalDepth=fogDensity*vFogDepth*mix(1.,.72,duneCover*smoothstep(-6.,15.,hazeRay.y));
   float veil=1.-exp(-opticalDepth*opticalDepth);
   gl_FragColor.rgb=mix(gl_FragColor.rgb,air,veil);
  #endif

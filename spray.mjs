@@ -20,7 +20,13 @@ export function spray(scene,body,height,dust,finish,vapor,car){
   shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\n if(distance(gl_PointCoord,vec2(.5))>.48)discard;')
  }
  grains.frustumCulled=false;scene.add(grains)
- let cursor=0,budget=0,cloud=0
+ // Short-lived dense spray is carried forward by the moving tire before
+ // gravity drops it. Fine dust below is left behind in the air instead.
+ const fans=Array.from({length:44},()=>{
+  const o=new T.Sprite(new T.SpriteMaterial({map:vapor,transparent:true,depthWrite:false}))
+  o.visible=false;o.life=0;o.velocity=new T.Vector3();scene.add(o);return o
+ })
+ let cursor=0,budget=0,cloud=0,fanBudget=0
  const toCloud=new T.Vector3(),sunlit=new T.Color(0xffdfad)
  const sand=new T.Color(),clamp=x=>Math.max(0,Math.min(1,x))
  return (dt,day,soil,sun,eye,throttle)=>{
@@ -70,6 +76,33 @@ export function spray(scene,body,height,dust,finish,vapor,car){
     }
    }
    p.setXYZ(i,x,y,z)
+  }
+  fanBudget=Math.min(8,fanBudget+dt*movement*softness*56)
+  for(const o of fans){
+   o.life-=dt
+   if(o.life<=0&&fanBudget>=1&&softness>0){
+    fanBudget--
+    const tire=source(),side=tire===rear[0]?-1:1
+    const force=clamp(.17+slip*.75+throttle*.23+body.impact*.61)
+    const lateral=side*(.6+Math.random()*1.7)-tire.slip*.71
+    const along=-body.v*.68+dir*(2+3*Math.random())
+    o.life=o.duration=.26+force*.23
+    o.position.set(tire.hitX+.23*dir*sx,tire.ground+.075,tire.hitZ+.23*dir*sz)
+    o.velocity.set(along*sx+lateral*sz,1.15+force*(1.9+Math.random()*2.2),along*sz-lateral*sx)
+    o.strength=force*movement*loose(tire)*clamp(tire.load)
+    o.material.rotation=Math.random()*2.4
+    o.material.color.copy(soil).multiplyScalar((.54+.34*Math.random())*exposure)
+   }
+   o.visible=o.life>0
+   if(!o.visible)continue
+   const age=o.duration-o.life
+   o.velocity.y-=13*dt
+   o.velocity.x*=Math.exp(-dt*2);o.velocity.z*=Math.exp(-dt*2)
+   o.position.addScaledVector(o.velocity,dt)
+   if(o.velocity.y<0&&o.position.y<height(o.position.x,o.position.z)){o.life=0;o.visible=false;continue}
+   const radius=.49+age*3.2
+   o.scale.set(radius,radius*.84,1)
+   o.material.opacity=o.strength*.83*(o.life/o.duration)**1.35
   }
   budget+=dt*power*575*softness
   while(budget>=1){

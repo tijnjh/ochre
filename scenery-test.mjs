@@ -31,6 +31,11 @@ const tick=()=>plumeStep(1/60,.8,new T.Color(0xe1bf90),new T.Vector3(0,1,0),new 
 for(let i=0;i<240;i++){body.advance(1/60,1,.1);tick()}
 assert(dust.some(o=>o.visible))
 assert(dust.every(o=>!o.visible||Number.isFinite(o.position.y+o.material.opacity)))
+const sprayFans=scene.children.filter(o=>o.isSprite&&o.velocity)
+assert(sprayFans.some(o=>o.visible&&o.material.opacity>0))
+for(const tire of body.tires)tire.touch=false
+for(let i=0;i<45;i++)tick()
+assert(sprayFans.every(o=>!o.visible))
 body.v=0
 for(let i=0;i<360;i++)tick()
 assert(dust.every(o=>!o.visible))

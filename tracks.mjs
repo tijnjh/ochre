@@ -5,6 +5,9 @@ import * as T from 'three'
 export function sandTracks(renderer,material,body){
  const resolution=2048,span=36,count=8192
  const target=new T.WebGLRenderTarget(resolution,resolution,{depthBuffer:false})
+ // Far field retains the wheel paths without resolving individual tread blocks.
+ const farSpan=176,far=new T.WebGLRenderTarget(1024,1024,{depthBuffer:false})
+ const farCenter=new T.Vector2(),farGrid=farSpan/far.width
  const center=new T.Vector2(),scene=new T.Scene(),camera=new T.Camera()
  const geometry=new T.BufferGeometry()
  const positions=new T.BufferAttribute(new Float32Array(count*12),3).setUsage(T.DynamicDrawUsage)
@@ -24,6 +27,7 @@ export function sandTracks(renderer,material,body){
    gl_Position=vec4((world-center)*2./span,0.,1.);
   }`,
   fragmentShader:`
+  uniform float span;
   varying vec4 imprint;varying vec2 world;
   float noise(vec2 p){
    vec3 t=fract(vec3(p.xyx)*.1031);t+=dot(t,t.yzx+33.33);
@@ -39,7 +43,7 @@ export function sandTracks(renderer,material,body){
    float phase=imprint.y/.176+across*.86+step(0.,x)*.43;
    float lug=1.-smoothstep(.19,.34,abs(fract(phase)-.5));
    float gaps=smoothstep(.018,.062,abs(across-.267))*smoothstep(.005,.048,across);
-   float tread=mix(.24+.76*lug*gaps,.73+.16*grain,slide);
+   float tread=mix(.24+.76*lug*gaps,.73+.16*grain,max(slide,step(100.,span)));
    float ridge=1.-smoothstep(.0,.195,abs(across-.572+(clumps-.5)*.095));
    ridge*=.43+.4*grain+.5*slide+.31*sign(x)*imprint.z;
    gl_FragColor=vec4(band*tread,ridge,band*.77+ridge*.25,1.)*imprint.w;
@@ -75,15 +79,21 @@ export function sandTracks(renderer,material,body){
  material.onBeforeCompile=shader=>{
   original(shader)
   shader.uniforms.trackMap={value:target.texture}
+  shader.uniforms.oldTracks={value:far.texture}
+  shader.uniforms.farCenter={value:farCenter}
   shader.uniforms.trackCenter={value:center}
   shader.fragmentShader=`
-  uniform sampler2D trackMap;
-  uniform vec2 trackCenter;
+  uniform sampler2D trackMap,oldTracks;
+  uniform vec2 trackCenter,farCenter;
   `+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
    #include <normal_fragment_maps>
    vec2 trackUV=(vMapUv*5.-trackCenter)/${span.toFixed(1)}+.5;
    float fade=1.-smoothstep(.39,.496,max(abs(trackUV.x-.5),abs(trackUV.y-.5)));
-   vec3 mark=texture2D(trackMap,trackUV).rgb*fade;
+   vec2 outer=(vMapUv*5.-farCenter)/${farSpan.toFixed(1)};
+   vec3 trail=texture2D(oldTracks,outer+.5).rgb;
+   trail.r=trail.b*.72;
+   trail*=1.-smoothstep(.28,.49,length(outer));
+   vec3 mark=mix(trail,texture2D(trackMap,trackUV).rgb,fade);
    // Use the terrain blend at each tread pixel, even across a single tire.
    float looseGround=(1.-bedrock)*(1.-asphalt)*(1.-.6*road)*(1.-.65*corridor);
    float rubble=max(gravel,talus);
@@ -113,6 +123,13 @@ export function sandTracks(renderer,material,body){
    renderer.getClearColor(clear)
    const alpha=renderer.getClearAlpha()
    renderer.setClearColor(0,0);renderer.setRenderTarget(target);renderer.render(scene,camera)
+   // Snap each map independently so distant ruts stay fixed as the car moves.
+   farCenter.set(Math.round(x/farGrid)*farGrid,Math.round(z/farGrid)*farGrid)
+   brush.uniforms.center.value=farCenter
+   brush.uniforms.span.value=farSpan
+   renderer.setRenderTarget(far);renderer.render(scene,camera)
+   brush.uniforms.center.value=center
+   brush.uniforms.span.value=span
    renderer.setRenderTarget(null);renderer.setClearColor(clear,alpha)
   }
  }
