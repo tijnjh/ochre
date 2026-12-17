@@ -15,7 +15,7 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
  scene.add(dome,sun,sun.target,fill,land)
  let face=-1,lastRevision=-1,lastTime=-1,lastPos=new T.Vector3(),lastSun=new T.Vector3()
  function reflect(car,fog,now){
-  if(face>=0&&now-lastTime<32||lastPos.distanceTo(car.position)<.2&&lastSun.distanceTo(uni.sun.value)<.003&&face===0)return
+  if(face>=0&&now-lastTime<32||lastPos.distanceTo(car.position)<.2&&lastSun.distanceTo(uni.keyDirection.value)<.003&&face===0)return
   const p=car.position
   if(landscape.revision!==lastRevision){
    land.clear()
@@ -28,7 +28,7 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
   }
   scene.fog=fog
   probe.position.copy(p);probe.position.y+=1.38;dome.position.copy(probe.position)
-  sun.position.copy(uni.sun.value);sun.color.copy(light.color);sun.intensity=light.intensity
+  sun.position.copy(uni.keyDirection.value);sun.color.copy(light.color);sun.intensity=light.intensity
   fill.color.copy(ambient.color);fill.groundColor.copy(ambient.groundColor);fill.intensity=ambient.intensity
   lastTime=now
   if(face<0||lastPos.distanceTo(p)>80){
@@ -38,7 +38,7 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
    renderer.setRenderTarget(target,face);renderer.render(scene,probe.children[face])
    renderer.setRenderTarget(null);face=(face+1)%6
   }
-  if(face===0){lastPos.copy(p);lastSun.copy(uni.sun.value)}
+  if(face===0){lastPos.copy(p);lastSun.copy(uni.keyDirection.value)}
  }
  const damage={value:new T.Vector4(0,0,0,0)},airflow={value:0}
  const dust={value:.21},tint={value:new T.Color('#c88e54')}

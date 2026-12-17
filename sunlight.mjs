@@ -15,10 +15,10 @@ export function localSun(height,x,y,z,sun) {
   return visibility
 }
 
-export function sunlight(shader, { sun, cloudField, windOffset, clearSun }, heights) {
+export function sunlight(shader, { keyDirection, cloudField, windOffset, clearSun }, heights) {
   Object.assign(shader.uniforms, { cloudField, windOffset, clearSun })
   shader.uniforms.ridgeHeights = { value: heights }
-  shader.uniforms.ridgeSun = sun
+  shader.uniforms.ridgeSun = keyDirection
   const vary = 'varying float ridgeLight;\n'
   shader.vertexShader =
     vary +

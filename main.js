@@ -1,3 +1,4 @@
+import {lowBeam,moonStrength} from './night.mjs'
 import {deflection,compression,deformRubber} from './tire.mjs'
 import {collect} from './deposits.mjs'
 import {drivetrain,weather,stormCenter} from './dynamics.mjs'
@@ -13,7 +14,7 @@ import {horizon,mountainsGLSL} from './horizon.mjs'
 import {sunlight,localSun} from './sunlight.mjs'
 import {createGI} from './illumination.js'
 import * as T from 'three'
-const r=new T.WebGLRenderer({antialias:true}),s=new T.Scene,c=new T.PerspectiveCamera(59,1,.08,2300),V=T.Vector3,C=T.Color
+const r=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'}),s=new T.Scene,c=new T.PerspectiveCamera(59,1,.08,2300),V=T.Vector3,C=T.Color
 import {stills} from './stills.mjs'
 const photo=stills(r,c)
 document.body.append(r.domElement)
@@ -73,12 +74,18 @@ function cloudTransmission(x,y,z,sun){
 const panorama=surface(cloudPhoto)
 panorama.wrapT=T.ClampToEdgeWrapping
 const ranges=horizon()
-const uni={skyline:{value:ranges.texture},clearSun:{value:new C},storm:{value:0},moon:{value:new V},panorama:{value:panorama},cloudField:{value:cloudField},windOffset:{value:new T.Vector2()},sun:{value:new V},top:{value:new C},edge:{value:s.fog.color},day:{value:1}}
+const beamMap=texture(128,(i,j)=>{
+ const power=lowBeam((i+.5)/64-1,(j+.5)/64-1)
+ return [power,power,power]
+})
+beamMap.wrapS=beamMap.wrapT=T.ClampToEdgeWrapping
+const lamps=new T.Vector2()
+const uni={keyDirection:{value:new V},skyline:{value:ranges.texture},clearSun:{value:new C},storm:{value:0},moon:{value:new V},panorama:{value:panorama},cloudField:{value:cloudField},windOffset:{value:new T.Vector2()},sun:{value:new V},top:{value:new C},edge:{value:s.fog.color},day:{value:1}}
 const ground=groundMaterial(uni,{
  map:surface(grit,true),normalMap:surface(relief),cliffColor,cliffNormals,gravelColor,gravelNormals
 })
 const land=mount(s,ground)
-const gi=createGI(r,c,land.heights,uni.windOffset)
+const gi=createGI(r,c,land.heights,uni.windOffset,beamMap,lamps)
 let sky=new T.Mesh(new T.SphereGeometry(1600,48,32),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:uni,vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`
 varying vec3 v;uniform vec3 moon;uniform float storm;uniform vec3 sun,top,edge;uniform float day;uniform sampler2D cloudField,panorama;uniform vec2 windOffset;
 ${mountainsGLSL}
@@ -122,6 +129,12 @@ col+=day*vec3(1.,.75,.39)*.36*exp(-a*6.);
  vec3 stars=fract((h3.xxy+h3.yzz)*h3.zyx);
  float point=1.-smoothstep(.025,.31,length(fract(skyGrid)-.2-.6*stars.xy));
  col+=(1.-cloud*.91)*(1.-day)*point*step(.986,stars.z)*smoothstep(.01,.27,y)*(.08+.56*stars.x);
+// The faint stellar band washes out near the moon and at the horizon.
+float latitude=dot(d,normalize(vec3(.44,.55,-.71)));
+float belt=exp(-latitude*latitude*58.);
+float clearNight=(1.-day)*(1.-cloud)*smoothstep(.05,.45,y);
+float halo=exp(-length(d-moon)*10.)*smoothstep(.0,.12,moon.y)*(.5-.5*dot(sun,moon));
+col+=clearNight*(vec3(.014,.018,.028)*belt*(.32+.68*bank)*(1.-halo)+vec3(.042,.057,.09)*halo);
 vec3 lunar=(d-moon)*113.;
 float disc=length(lunar);
 if(disc<1.){
@@ -144,6 +157,7 @@ glass.color.set(0x15202a)
 iron.color.set(0xcb9580)
 for(let i of [-1,1]){
  let beam=new T.SpotLight(0xffdfae,0,65,.53,.74,1.45)
+ beam.map=beamMap
  beam.position.set(i*.74,.86,-2.7);beam.target.position.set(i*2,-.8,-19);car.add(beam,beam.target)
 }
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -798,14 +812,20 @@ s.fog.color.set('#101a2d').lerp(new C('#f5e1c2'),day).lerp(new C('#f2b477'),gold
 s.fog.color.lerp(new C(0xc99a69).multiplyScalar(.09+.78*day),storm*.86)
 s.fog.density=.039*storm+hazeDensity+gold*.00085+(1-day)*.0018
 ambient.intensity=.04+.075*max(0,moon.y)*(1-moon.dot(sun))*.5+day*.73;ambient.color.set('#839ee0').lerp(new C('#c0cde0'),day).lerp(new C('#abcbee'),midday)
-light.color.set('#ffebcb').lerp(new C('#ffbf80'),gold).lerp(new C('#fff5e6'),midday);car.children.forEach(o=>{if(o.isSpotLight)o.intensity=(1-day)*115*(damage.getComponent(o.position.x<0?0:2)>.42?0:1)})
+light.color.set('#ffebcb').lerp(new C('#ffbf80'),gold).lerp(new C('#fff5e6'),midday)
+lamps.set(damage.x>.42?0:1,damage.z>.42?0:1).multiplyScalar(1-day)
+for(const lamp of car.children)if(lamp.isSpotLight)lamp.intensity=185*(lamp.position.x<0?lamps.x:lamps.y)
 ranges.update(x,z)
-const direct=(1-.81*storm)*day*4.8*ranges.sunlight(y+1,sun)
+// Switch the shadow camera while both sources are below the twilight threshold.
+const lunar=moonStrength(day,moon,sun)
+const key=uni.keyDirection.value.copy(day<.32?moon:sun)
+if(day<.32)light.color.set('#aac6ff')
+const direct=(1-.81*storm)*(day<.32?lunar:day*4.8)*ranges.sunlight(y+1,key)
 uni.clearSun.value.copy(light.color).multiplyScalar(direct)
-light.intensity=direct*cloudTransmission(x,y,z,sun)*localSun(roadHeight,x,y+1,z,sun)
-light.target.position.copy(car.position);light.position.copy(car.position).addScaledVector(sun,60)
+light.intensity=direct*cloudTransmission(x,y,z,key)*localSun(roadHeight,x,y+1,z,key)
+light.target.position.copy(car.position);light.position.copy(car.position).addScaledVector(key,60)
 motionMaterials.get(headlamp).emissiveIntensity=(1-day)*2.1+.05
-sampleGround(dt,x,z,sun)
+sampleGround(dt,x,z,key)
 const zone=biome(x,z),k=Math.floor(zone)
 if(!photo.active)throwSand(dt,day,colors[k].clone().lerp(colors[k+1],zone-k),sun,c.position,abs(go),wind)
 tracks.draw()

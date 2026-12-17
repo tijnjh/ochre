@@ -60,7 +60,7 @@ void main(){
 }`
 const resolve=common+lens+heightGLSL+`
 uniform vec2 windOffset,stormCenter;uniform float sandStorm;uniform vec3 exposureState,solar;
-uniform mat4 eyeWorld,bodyInverse;
+uniform mat4 eyeWorld,bodyInverse;uniform sampler2D beamMap;uniform vec2 lamps;
 uniform sampler2D groundGrid,meterValue;
 float drift(vec2 q){
  return .5+.24*sin(q.x+.86*sin(q.y*1.6))+.26*sin(q.y+.72*cos(q.x*1.47));
@@ -120,13 +120,19 @@ void main(){
    dust+=mass*(1.+sandStorm*6.)*(1.+5.2*exp(-gap*4.8)*smoothstep(.38,.76,sheet));
    if(exposureState.z<.99){
     vec3 local=(bodyInverse*vec4(pos,1.)).xyz;
-    float forward=-local.z-2.55;
-    float cone=length(vec2(abs(local.x)-.73,local.y-.86+.065*forward));
-    headlight+=t*reach*.023*step(0.,forward)*(1.-smoothstep(.05,.47,cone/max(.1,forward)))*exp(-abs(forward)*.092)*(.22+band);
+    float forward=-local.z-2.7;
+    if(forward>.05&&forward<65.){
+     vec2 cone=vec2(.74+.077*forward,.86-.102*forward);
+     vec2 uv=(local.xy-cone)/(.586*forward);
+     vec2 other=(local.xy-vec2(-cone.x,cone.y))/(.586*forward);
+     float power=lamps.y*textureLod(beamMap,uv*.5+.5,0.).r;
+     power+=lamps.x*textureLod(beamMap,other*.5+.5,0.).r;
+     headlight+=power*t*reach*.048*exp(-forward*.092)*(.22+band)*(1.+2.*sandStorm);
+    }
    }
   }
   vec3 scatter=vec3(1.,.77,.5)*(.012+exposureState.z*(.68+sunlit*1.45));
-  base=mix(base,scatter,1.-exp(-dust))+vec3(1.,.76,.46)*headlight*(1.-exposureState.z);
+  base=mix(base,scatter,1.-exp(-dust))+vec3(1.,.76,.46)*headlight;
  }
  // Intersect the view ray with the moving dust bank. Stop at opaque
  // geometry so a nearby rock can hide the front. Evaluate only the chord.
@@ -158,13 +164,13 @@ void main(){
  gl_FragColor=vec4(base,1.);
  #include <colorspace_fragment>
 }`
-export function createGI(renderer,camera,heights,windOffset){
+export function createGI(renderer,camera,heights,windOffset,beamMap,lamps){
  let enabled=true
  const supported=renderer.extensions.has('EXT_color_buffer_float')
  const full=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1),samples:Math.min(2,renderer.capabilities.maxSamples)})
  const half=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
  const size=new T.Vector2(),halfSize=new T.Vector2()
- const uniforms={windOffset,stormCenter:{value:new T.Vector2()},sandStorm:{value:0},solar:{value:new T.Vector3()},groundGrid:{value:heights},eyeWorld:{value:camera.matrixWorld},bodyInverse:{value:new T.Matrix4()},indirectOn:{value:true},exposureState:{value:new T.Vector3()},size:{value:size},halfSize:{value:halfSize},beauty:{value:full.texture},depthMap:{value:full.depthTexture},bounce:{value:half.texture},invProjection:{value:camera.projectionMatrixInverse}}
+ const uniforms={beamMap:{value:beamMap},lamps:{value:lamps},windOffset,stormCenter:{value:new T.Vector2()},sandStorm:{value:0},solar:{value:new T.Vector3()},groundGrid:{value:heights},eyeWorld:{value:camera.matrixWorld},bodyInverse:{value:new T.Matrix4()},indirectOn:{value:true},exposureState:{value:new T.Vector3()},size:{value:size},halfSize:{value:halfSize},beauty:{value:full.texture},depthMap:{value:full.depthTexture},bounce:{value:half.texture},invProjection:{value:camera.projectionMatrixInverse}}
  function pass(fragmentShader){
   return new FullScreenQuad(new T.ShaderMaterial({uniforms,fragmentShader,depthTest:false,depthWrite:false,
    vertexShader:'varying vec2 st; void main(){st=uv; gl_Position=vec4(position.xy,0.,1.);}'}))
