@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import fs from 'node:fs'
 import {ruins} from './ruins.mjs'
 import {spray} from './spray.mjs'
 import {vehicle} from './suspension.mjs'
-const source=fs.readFileSync(new URL('./main.js',import.meta.url),'utf8')
-const {route,shoulder,h,n}=new Function(source.slice(source.indexOf('const {sin,cos'),source.indexOf('function texture'))+';return {route,shoulder,h,n}')()
+import {createTerrain} from './terrain/index.mjs'
+import {noise as n} from './noise.mjs'
+const {height:h,route,shoulder}=createTerrain()
 const scene=new T.Scene(),vapor=new T.Texture(),iron=new T.MeshStandardMaterial()
 const update=ruins(scene,h,route,n,vapor)
 for(let j=-5;j<=6;j++){

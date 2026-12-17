@@ -1,6 +1,5 @@
 import {drivetrain,weather} from './dynamics.mjs'
 import {field} from './field.mjs'
-import {detailTerrain} from './terrain-detail.mjs'
 import {vehicleDetails} from './vehicle-details.mjs'
 import {acoustics} from './acoustics.mjs'
 import {restoreLocation,saveLocation} from './location.mjs'
@@ -9,60 +8,19 @@ import {vehicle} from './suspension.mjs'
 import {salvage} from './salvage.mjs'
 import {grounding} from './grounding.mjs'
 import {sunlight} from './sunlight.mjs'
-const ridges=sunlight()
 import {createGI} from './illumination.js'
 import * as T from 'three'
 const r=new T.WebGLRenderer({antialias:true}),s=new T.Scene,c=new T.PerspectiveCamera(59,1,.08,2300),V=T.Vector3,C=T.Color
 import {stills} from './stills.mjs'
-const gi=createGI(r,c,ridges.heights)
 const photo=stills(r,c)
 document.body.append(r.domElement)
 onresize=()=>{photo.invalidate();r.setPixelRatio(Math.min(1.6,devicePixelRatio));r.setSize(innerWidth,innerHeight);c.aspect=innerWidth/innerHeight;c.updateProjectionMatrix()};onresize()
 r.shadowMap.enabled=true;r.shadowMap.type=T.PCFShadowMap
-const {sin,cos,max,min,abs,PI}=Math,cl=x=>max(0,min(1,x)),mix=(a,b,t)=>a+(b-a)*t,sm=x=>cl(x)**2*(3-2*cl(x))
-let seed=82
-function rand(){seed=seed*16807%2147483647;return seed/2147483647}
-const table=Float32Array.from({length:65536},rand),at=(x,z)=>table[(x&255)+256*(z&255)]
-function n(x,z){let a=Math.floor(x),b=Math.floor(z),u=sm(x-a);return mix(mix(at(a,b),at(a+1,b),u),mix(at(a,b+1),at(a+1,b+1),u),sm(z-b))}
-function biome(x,z){return 4*n(x/740+5.4,z/740+2.3)}
-// All scatter, road wear and utilities use the same curving alignment.
-function route(z,i){return i*470+25*sin(z*.008+i*3)+8*sin(z*.021+i)}
-function shoulder(x,z){return x-route(z,Math.round(x/470))}
-// Fixed world-space outcrops. The same surface is sampled by tires, shadows and terrain.
-function outcrop(x,z){
- const i=Math.round((x-135)/305),j=Math.round((z+270)/305)
- const key=i*7+j*19,seed=at(i+41,j+7)
- if(seed<.34&&!(j===0&&(i===0||i===-1)))return 0
- let u=x-135-i*305-(seed-.5)*53,w=z+270-j*305-(at(i,j)-.5)*50
- if(u*u+w*w>124*124)return 0
- const a=seed*5.2,b=u*cos(a)+w*sin(a),d=w*cos(a)-u*sin(a)
- let warp=(n(x/39+key,z/39)-.5)*27+(n(x/13,z/13)-.5)*9
- let spine=Math.hypot(b*.74,d*1.14+warp)
- let spur=Math.hypot((b-36)*1.12,(d+24)*1.3+warp*.45)
- let r=min(spine,spur+12)+warp*.48
- // Jointed cap rock breaks away above a more gently eroded apron.
- const gullies=abs(n(b/8+key,d/27)-.5)
- const fault=sm((gullies-.24)*5)*7+5*(n(x/8,z/9)-.5)
- let crest=sm((43-r-fault)/17),skirt=sm((91-r)/80)
- let cracks=1-abs(n(x/18,z/18+key)*2-1)
- return sm((124-Math.hypot(u,w))/30)*(skirt*26+crest*(24+seed*25+8*n(b/32,key)+cracks*4)-skirt*gullies*6+skirt*(n(x/7,z/7)-.5)*4)
-}
-// Seasonal channels wander across the flats and disappear under dunes.
-function channel(x,z){
- const bank=abs(z+95+42*sin(x*.009)+12*sin(x*.036)+8*n(x/19,z/27)-310*Math.round((z+95)/310))
- return sm((13-bank)/10)*sm((abs(shoulder(x,z))-4)/9)*sm(abs(biome(x,z)-1)*1.6)
-}
-function h(x,z){let b=biome(x,z),d=sm(1-abs(b-1)),f=sm(b*1.6),a=n(x/90,z/90)
-// Shared by the render mesh and Cannon heightfield.
-let wash=n(x/17+8,z/12),roughness=.12+.48*sm((wash-.28)*1.8)
-let relief=roughness*(n(x/4.7,z/5.6)-.5)+.52*(wash-.5)
-// Long windward ramps and a narrower slip face, bent along the crest.
-const belt=sm(1-abs(b-1)*1.65)
-const phase=x*.033+z*.024+2.25*a+1.18*n(x/175+11,z/145)
-const crest=14*sin(phase)+2.25*sin(2*phase+.54)-.85*sin(3*phase)
-const dunes=mix(10*sin(x*.047+z*.035+3*a),crest,belt)
-const shoulderFade=sm((abs(shoulder(x,z))-3)/14)
-return -.48*channel(x,z)+relief*(.23+.77*f)*(.16+.84*shoulderFade)*(1-.8*belt)+outcrop(x,z)*(1-belt)*(.15+.85*sm((abs(shoulder(x,z))-6)/65))+f*(18*a+(1-.77*belt)*(4*n(x/31,z/31)+.45*n(x/8,z/8))+d*dunes+sm((a-.55)*3)*16)+65*sm((n(x/380+2,z/380)-.46)*3)*f}
+import {createTerrain,groundMaterial,colors} from './terrain/index.mjs'
+import {noise as n,at,smooth as sm,mix,clamp as cl} from './noise.mjs'
+const terrain=createTerrain()
+const {height:roadHeight,biome,route,shoulder,channel,compaction}=terrain
+const {sin,cos,max,min,abs,PI}=Math
 function texture(size,fn){let data=new Uint8Array(size*size*4)
 for(let j=0;j<size;j++)for(let i=0;i<size;i++)data.set([...fn(i,j).map(v=>255*cl(v)),255].slice(0,4),4*(i+j*size))
 let t=new T.DataTexture(data,size,size);t.wrapS=t.wrapT=T.RepeatWrapping;t.generateMipmaps=true;t.minFilter=T.LinearMipMapLinearFilter;t.magFilter=T.LinearFilter;t.needsUpdate=true;return t}
@@ -81,197 +39,12 @@ function surface(url,color=false){
  if(color)t.colorSpace=T.SRGBColorSpace
  return t
 }
-let ground=new T.MeshStandardMaterial({map:surface(grit,true),normalMap:surface(relief),normalScale:new T.Vector2(.65,.65),vertexColors:true})
 import shale from './mats/shale_diff.jpg'
 import shaleNormals from './mats/shale_nor_gl.jpg'
 import rockFace from './mats/rock_diff.jpg'
 import rockRelief from './mats/rock_nor_gl.jpg'
 const cliffColor=surface(rockFace,true),cliffNormals=surface(rockRelief)
 const gravelColor=surface(shale,true),gravelNormals=surface(shaleNormals)
-ground.onBeforeCompile=shader=>{
- const vary='varying float river; varying float corridor; varying float duneCover; varying vec3 hazeRay; varying vec3 terrainNormal; varying float elevation;\n'
- shader.vertexShader=vary+'attribute float riverBed; attribute float routeData; attribute float aeolian;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
- #include <begin_vertex>
- river=riverBed; duneCover=aeolian; corridor=routeData;
- hazeRay=(modelMatrix*vec4(position,1.)).xyz-cameraPosition;
- terrainNormal=normal;
- elevation=position.y;
- `)
- Object.assign(shader.uniforms,{hazeTop:uni.top,hazeSun:uni.sun,hazeDay:uni.day,cliffColor:{value:cliffColor},cliffNormals:{value:cliffNormals},gravelColor:{value:gravelColor},gravelNormals:{value:gravelNormals}})
- shader.fragmentShader=vary+`
- uniform sampler2D gravelColor,gravelNormals,cliffColor,cliffNormals;
- uniform vec3 hazeTop,hazeSun;
- uniform float hazeDay;
- float terrainHash(vec2 q){
-  vec3 p=fract(q.xyx*vec3(.1031,.103,.0973));
-  p+=dot(p,p.yzx+33.33);
-  return fract((p.x+p.y)*p.z);
- }
- float terrainNoise(vec2 q){
-  vec2 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);
-  return mix(mix(terrainHash(i),terrainHash(i+vec2(1,0)),f.x),mix(terrainHash(i+vec2(0,1)),terrainHash(i+1.),f.x),f.y);
- }
- // Blend three independent, mirrored texture patches on a triangular grid.
- // Explicit gradients keep mip selection continuous at triangle boundaries.
- void rockPatch(vec2 uv,vec2 id,vec2 dx,vec2 dy,float weight,inout vec3 albedo,inout vec2 bump){
-  vec2 seed=vec2(terrainHash(id),terrainHash(id+43.1));
-  vec2 flip=step(vec2(.5),seed)*2.-1.;
-  vec2 p=uv*flip+seed*3.71;
-  albedo+=weight*textureGrad(cliffColor,p,dx*flip,dy*flip).rgb;
-  bump+=weight*textureGrad(cliffNormals,p,dx*flip,dy*flip).xy*flip*2.-weight*flip;
- }
- void rockWall(vec2 uv,vec2 dx,vec2 dy,out vec3 albedo,out vec2 bump){
-  vec2 grid=vec2(uv.x-.57735*uv.y,1.1547*uv.y)*1.32;
-  vec2 id=floor(grid),f=fract(grid);
-  float upper=step(1.,f.x+f.y);
-  vec3 w=vec3(abs(1.-f.x-f.y),mix(f,1.-f.yx,upper));
-  w=w*w;w/=dot(w,vec3(1.));
-
-  albedo=vec3(0.);bump=vec2(0.);
-  rockPatch(uv,id+upper,dx,dy,w.x,albedo,bump);
-  rockPatch(uv,id+vec2(1.,0.),dx,dy,w.y,albedo,bump);
-  rockPatch(uv,id+vec2(0.,1.),dx,dy,w.z,albedo,bump);
- }
- `+shader.fragmentShader.replace('#include <map_fragment>',`
- vec2 metres=vMapUv*5.;
- float broad=terrainNoise(metres*.061);
- float wash=terrainNoise(metres*vec2(.17,.39)+broad*2.);
- float breakup=terrainNoise(metres*1.65);
- float gravel=(1.-.96*duneCover)*smoothstep(.48,.74,.38*broad+.42*wash+.2*breakup);
- gravel=max(gravel,smoothstep(.15,.83,river+.18*(breakup-.5))*.94);
- vec2 gravelUV=metres*.39+.12*vec2(broad,wash);
- vec3 fine=texture2D(map,vMapUv).rgb;
- vec3 stones=texture2D(gravelColor,gravelUV).rgb;
- // Sand waves bend around the local slope. A second harmonic makes
- // a narrow lee side and a broad face towards the prevailing wind.
- float wind=dot(metres,vec2(4.08,2.52))+wash*.77+broad*4.4+breakup*.092+elevation*.86;
- float phase=6.283*wind;
- float fineBand=1.-smoothstep(.09,.26,fwidth(wind));
- float ripSlope=cos(phase)+.47*cos(phase*2.+.75)*fineBand;
- float ripple=sin(phase)+.23*sin(phase*2.+.75)*fineBand;
- float strength=(1.-gravel)*(1.-smoothstep(.15,.55,fwidth(wind)))*mix(smoothstep(.16,.66,broad),1.,duneCover);
- vec2 oblique=mat2(.8,.6,-.6,.8)*vMapUv*.673;
- vec3 sand=mix(fine,texture2D(map,oblique).rgb,.17+.62*wash)*2.78;
- sand=mix(sand,vec3(dot(sand,vec3(.3,.56,.14)))*vec3(1.05,1.,.94),.6+.35*duneCover);
- vec3 shingle=stones*vec3(2.48,2.77,3.04);
- diffuseColor.rgb*=mix(sand,shingle,gravel*.91)*(.84+.23*broad+.085*breakup+.083*ripple*strength);
- // Project onto both vertical planes so fractures stay sharp on sheer walls.
- vec3 faceN=normalize(terrainNormal);
- vec2 axes=pow(abs(faceN.xz),vec2(4.));
- float side=axes.x/max(axes.x+axes.y,.000001);
- float bedding=elevation+.95*broad+.18*wash;
- vec2 wallX=vec2(metres.y,bedding)/10.3;
- vec2 wallZ=vec2(metres.x,bedding)/10.3;
- vec2 warp=vec2(terrainNoise(wallX*.7),terrainNoise(wallZ*.83));
- float strata=terrainNoise(vec2(dot(metres,vec2(.048,.031))+warp.x,bedding*.32+warp.y*2.));
- float exposure=1.-faceN.y-.16*duneCover+.105*(wash-.5)+.07*(breakup-.5)+.09*(strata-.5);
- float bedrock=smoothstep(.115,.245,exposure);
- wallX+=warp*.37;
- wallZ+=warp.yx*.37+17.3;
- vec2 dxX=dFdx(wallX),dyX=dFdy(wallX),dxZ=dFdx(wallZ),dyZ=dFdy(wallZ);
- vec3 rx=vec3(0.),rz=vec3(0.);
- vec2 nx=vec2(0.),nz=vec2(0.);
- side=smoothstep(.03,.97,side);
- if(bedrock>0.){
-  if(side>0.)rockWall(wallX,dxX,dyX,rx,nx);
-  if(side<1.)rockWall(wallZ,dxZ,dyZ,rz,nz);
- }
- vec3 rock=mix(rz,rx,side);
- float sector=floor(metres.x/470.+.5);
- float alignment=metres.x-sector*470.-25.*sin(metres.y*.008+sector*3.)-8.*sin(metres.y*.021+sector);
- float lane=abs(alignment+.15*(wash-.5));
- float driftEdge=terrainNoise(metres*.046+7.);
- float road=(1.-smoothstep(3.2,5.9,lane+wash+driftEdge-1.1))*(1.-bedrock)*(1.-.84*duneCover);
- float meander=terrainNoise(vec2(metres.y*.071,sign(alignment)*19.))-.5;
- float pathWear=abs(lane-1.68+.54*meander);
- float rut=(1.-smoothstep(.065,.55,abs(pathWear-.82+.21*(driftEdge-.5))))*(.42+.58*wash);
- float remains=terrainNoise(metres*.027+2.7)*.64+.19*wash+.17*breakup;
- float asphalt=road*smoothstep(.57,.68,remains)*(1.-smoothstep(3.0,3.54,lane+.37*breakup));
- float stripe=(1.-smoothstep(.05,.095,abs(lane-.14)))*smoothstep(.43,.64,breakup);
- float crust=0.;
- float cracks=0.;
- if(corridor>.001||asphalt>.001){
-  vec2 lake=metres*1.35+.25*wash;
-  float nearest=9.,second=9.;
-  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
-   vec2 cell=vec2(float(i),float(j)),id=floor(lake)+cell;
-   vec2 delta=cell+vec2(terrainHash(id),terrainHash(id+21.))-fract(lake);
-   float dd=dot(delta,delta);
-   second=min(second,max(nearest,dd));nearest=min(nearest,dd);
-  }
-  cracks=(1.-smoothstep(.0,.065,second-nearest))*(1.-smoothstep(24.,76.,length(hazeRay)));
-  crust=cracks*corridor;
- }
- float talus=smoothstep(.054,.15,exposure)*(1.-bedrock);
- diffuseColor.rgb=mix(diffuseColor.rgb,shingle*.74,talus*.8);
- `).replace('#include <color_fragment>',`
- #include <color_fragment>
- // Warm, sorted grains collect in the troughs of the dune field.
- float sweep=terrainNoise(metres*vec2(.044,.018)+elevation*.092);
- diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.86,.64,.46),vec3(1.09,.94,.78),sweep),duneCover);
- vec3 stoneTint=mix(vec3(.86,.87,.96),vec3(1.16,.98,.85),smoothstep(.06,.68,vColor.r));
- diffuseColor.rgb=mix(diffuseColor.rgb,rock*stoneTint*(.57+.56*strata+.28*broad),bedrock);
- // Wind has filled most of a former trail crossing the current road.
- float oldLane=abs(mod(metres.y-.37*metres.x+5.*sin(metres.x*.053)+115.,230.)-115.);
- float oldRut=1.-smoothstep(.055,.21+fwidth(oldLane),abs(oldLane-.92));
- diffuseColor.rgb*=1.-.17*oldRut*smoothstep(.31,.71,wash)*(1.-road)*(1.-bedrock)*(1.-smoothstep(27.,94.,length(hazeRay)));
- diffuseColor.rgb*=1.-crust*.46;
- diffuseColor.rgb*=1.-road*(.13+.23*rut+.11*broad);
- diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.076,.064,.052)*(.66+stones.r*1.6+breakup*.36)+stripe*vec3(.35,.225,.07),asphalt);
- diffuseColor.rgb*=1.-cracks*asphalt*.52;
- `).replace('#include <normal_fragment_maps>',`
- #include <normal_fragment_maps>
- normal=normalize(mix(normal,nonPerturbedNormal,.62*road));
- vec2 stoneSlope=texture2D(gravelNormals,gravelUV).xy*2.-1.;
- vec2 slopeXZ=stoneSlope*max(gravel,talus)*.63+vec2(.174,.108)*(1.-road)*ripSlope*strength;
- normal=normalize(normal+mat3(viewMatrix)*vec3(slopeXZ.x,0.,slopeXZ.y));
- vec3 relief=mix(vec3(nz,0.),vec3(0.,nx.y,nx.x),side);
- relief-=faceN*dot(faceN,relief);
- normal=normalize(mix(normal,mat3(viewMatrix)*(faceN+relief*.92),bedrock));
- `).replace('#include <fog_fragment>',`
- #ifdef USE_FOG
-  // High, distant terrain picks up the sky gradient and forward-scattered sunlight.
-  vec3 airRay=normalize(hazeRay);
-  float high=1.-exp(-max(0.,airRay.y)*3.3);
-  float glare=hazeDay*exp(-length(airRay-hazeSun)*4.8);
-  vec3 air=mix(fogColor,hazeTop,.85*high);
-  air=mix(air,vec3(.50,.615,.69),.32*hazeDay*smoothstep(.12,.55,hazeSun.y)*smoothstep(40.,245.,vFogDepth))+vec3(.66,.49,.30)*glare;
-  // Keep distant crests legible above the heavier dust pooled in hollows.
-  float opticalDepth=fogDensity*vFogDepth*mix(1.,.72,duneCover*smoothstep(-6.,15.,hazeRay.y));
-  float veil=1.-exp(-opticalDepth*opticalDepth);
-  gl_FragColor.rgb=mix(gl_FragColor.rgb,air,veil);
- #endif
- `)
-}
-const colors=['#e7deca','#e1bf90','#cba176','#a57655','#534c42'].map(x=>new C(x))
-function patch(X,Z){let N=48,L=160,g=new T.PlaneGeometry(L,L,N,N);g.rotateX(-PI/2);let {position:p,uv}=g.attributes,col=[],cover=[],lanes=[],beds=[]
-for(let i=0;i<p.count;i++){let x=X*L+p.getX(i),z=Z*L+p.getZ(i),b=biome(x,z),k=Math.floor(b);p.setY(i,h(x,z));uv.setXY(i,x/5,z/5)
-beds.push(channel(x,z))
-lanes.push(sm((.64-b)*3.1))
-cover.push(sm(1-abs(b-1)*1.35))
-col.push(...colors[k].clone().lerp(colors[k+1],sm(b-k)).multiplyScalar(.73+.32*n(x/22,z/22)+.19*n(x/3.2,z/3.2)).toArray())}
-g.setAttribute('riverBed',new T.Float32BufferAttribute(beds,1))
-g.setAttribute('routeData',new T.Float32BufferAttribute(lanes,1))
-g.setAttribute('aeolian',new T.Float32BufferAttribute(cover,1))
-ridges.tile(X,Z,p)
-g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.computeVertexNormals()
-// Match the normal on both sides of each streamed tile boundary.
-const step=L/N,normals=g.attributes.normal
-for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){
- if(i&&j&&i<N&&j<N)continue
- const u=X*L-L/2+i*step,w=Z*L-L/2+j*step
- const nx=h(u-step,w)-h(u+step,w),nz=h(u,w-step)-h(u,w+step)
- const inv=1/Math.hypot(nx,2*step,nz)
- normals.setXYZ(j*(N+1)+i,nx*inv,2*step*inv,nz*inv)
-}
-let m=new T.Mesh(g,ground);m.position.set(X*L,0,Z*L);m.castShadow=m.receiveShadow=true;s.add(m);return m}
-const refine=detailTerrain(roadHeight,n,shoulder)
-let tiles=new Map,last=''
-function stream(x,z){let X=Math.round(x/160),Z=Math.round(z/160),key=X+','+Z;if(key===last)return;last=key
-for(let [k,m] of tiles)if(Math.max(abs(m.position.x-X*160),abs(m.position.z-Z*160))>800){s.remove(m);m.geometry.dispose();m.userData.coarse?.dispose();tiles.delete(k)}
-for(let i=X-5;i<=X+5;i++)for(let j=Z-5;j<=Z+5;j++)if(!tiles.has(i+','+j))tiles.set(i+','+j,patch(i,j))
-for(const m of tiles.values())refine(m,Math.max(abs(m.position.x-X*160),abs(m.position.z-Z*160))<=160)
-}
 const light=new T.DirectionalLight(),ambient=new T.HemisphereLight(0xffebdc,0xc28361,1)
 s.add(light,light.target,ambient);light.castShadow=true;Object.assign(light.shadow.camera,{left:-14,right:14,top:14,bottom:-14,near:.1,far:150});light.shadow.mapSize.set(2048,2048);light.shadow.normalBias=.018
 const hazeDensity=.0066
@@ -299,6 +72,11 @@ function cloudTransmission(x,y,z,sun){
 const panorama=surface(cloudPhoto)
 panorama.wrapT=T.ClampToEdgeWrapping
 const uni={storm:{value:0},moon:{value:new V},panorama:{value:panorama},sunTransmission:{value:1},cloudField:{value:cloudField},windOffset:{value:new T.Vector2()},sun:{value:new V},top:{value:new C},edge:{value:s.fog.color},day:{value:1}}
+const ground=groundMaterial(uni,{
+ map:surface(grit,true),normalMap:surface(relief),cliffColor,cliffNormals,gravelColor,gravelNormals
+})
+const land=terrain.mount(s,ground)
+const gi=createGI(r,c,land.heights)
 let sky=new T.Mesh(new T.SphereGeometry(1600,48,32),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:uni,vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`
 varying vec3 v;uniform vec3 moon;uniform float storm;uniform vec3 sun,top,edge;uniform float day;uniform sampler2D cloudField,panorama;uniform vec2 windOffset;
 float hash(vec2 p){return fract(sin(dot(p,vec2(23.41,47.53)))*43215.3);}
@@ -416,7 +194,7 @@ steel.roughness=.63
 import rally from './rally.glb'
 const headlamp=new T.MeshStandardMaterial({map:iron.roughnessMap,normalMap:iron.normalMap,normalScale:new T.Vector2(.055,.055),color:0xd9c699,roughness:.36,emissive:0xffe6be})
 import {finish} from './finish.mjs'
-const bodywork=finish(r,sky,tiles,light,ambient,uni,iron,corrosion)
+const bodywork=finish(r,sky,land,light,ambient,uni,iron,corrosion)
 const paint=new T.MeshStandardMaterial()
 const tread=new T.MeshStandardMaterial({color:0x372c25,roughness:.95})
 const rim=new T.MeshStandardMaterial({color:0x857464,metalness:.43,roughness:.52})
@@ -816,11 +594,6 @@ import {dustDevils} from './wind.mjs'
 const vortices=dustDevils(s,roadHeight,vapor)
 let dust=Array.from({length:192},()=>{let o=new T.Sprite(new T.SpriteMaterial({map:vapor,transparent:true,depthWrite:false,color:0xe9b178}));s.add(o);o.life=0;return o})
 let prev=0,cam=0,cy,boom=8.05,bank=0,sway=0
-function roadHeight(x,z){
- let d=160/48,u=Math.floor(x/d)*d,w=Math.floor(z/d)*d,a=(x-u)/d,b=(z-w)/d
- let r=h(u+d,w),l=h(u,w+d)
- return a+b<=1?h(u,w)*(1-a-b)+r*a+l*b:h(u+d,w+d)*(a+b-1)+r*(1-b)+l*(1-a)
-}
 // Sample diffuse ground radiance over a cosine-weighted lower hemisphere.
 // March against the same terrain triangles used by the wheels, including behind the camera.
 const bounced=new C(),sampleTint=new C(),slope=new V()
@@ -855,10 +628,6 @@ function sampleGround(dt,x,z,sun){
 import {ruins} from './ruins.mjs'
 const district=ruins(s,roadHeight,route,n,cliffColor,wrecks)
 const contactShade=grounding(s)
-function compaction(x,z){
- const b=biome(x,z),dune=sm(1-abs(b-1)*1.35)
- return max(.54*sm((.64-b)*3.1),sm((5.5-abs(shoulder(x,z)))/2.4)*(.81-.69*dune))
-}
 const chassis=vehicle(roadHeight,0,compaction,(x,z)=>(1-compaction(x,z))**2*(1-channel(x,z))*(1-sm(biome(x,z)-2)),motor)
 const damage=bodywork.damage.value
 chassis.onDamage=(i,amount)=>{
@@ -898,7 +667,7 @@ const contactPoints=wheels.map(()=>new T.Vector3())
 const sandShader=ground.onBeforeCompile
 ground.onBeforeCompile=shader=>{
  sandShader(shader)
- ridges.apply(shader,uni)
+ sunlight(shader,uni,land.heights)
  shader.uniforms.chassisSlope={value:chassisSlope}
  shader.uniforms.underbody={value:underbody}
  shader.uniforms.soilShade={value:contactShade.map}
@@ -907,11 +676,11 @@ ground.onBeforeCompile=shader=>{
  shader.uniforms.contactPoints={value:contactPoints}
  shader.fragmentShader='uniform sampler2D soilShade;uniform vec2 shadeOrigin;uniform float shadeSpan;uniform vec2 chassisSlope;uniform vec4 underbody;uniform vec3 contactPoints[4];\n'+shader.fragmentShader.replace('#include <color_fragment>',`
  #include <color_fragment>
- vec2 nearUV=(vMapUv*5.-shadeOrigin)/shadeSpan;
+ vec2 nearUV=(terrainXZ-shadeOrigin)/shadeSpan;
  float occluded=texture2D(soilShade,nearUV+.5).r*(1.-smoothstep(.34,.485,max(abs(nearUV.x),abs(nearUV.y))));
  diffuseColor.rgb*=1.-occluded;
  // Project the chassis footprint onto the actual sand, including over crests.
- vec2 deltaCar=vMapUv*5.-underbody.xy;
+ vec2 deltaCar=terrainXZ-underbody.xy;
  vec2 axis=vec2(sin(underbody.z),cos(underbody.z));
  vec2 localCar=vec2(dot(deltaCar,vec2(axis.y,-axis.x)),dot(deltaCar,axis));
  float gap=max(0.,underbody.w+dot(localCar,chassisSlope)-elevation);
@@ -919,7 +688,7 @@ ground.onBeforeCompile=shader=>{
  float occlusion=exp(-dot(outside,outside)*3.2-gap*2.7);
  diffuseColor.rgb*=1.-vec3(.69,.73,.77)*occlusion;
  for(int i=0;i<4;i++){
-  vec2 separation=vMapUv*5.-contactPoints[i].xy;
+  vec2 separation=terrainXZ-contactPoints[i].xy;
   float d2=dot(separation,separation);
   diffuseColor.rgb*=1.-contactPoints[i].z*(.62*exp(-d2*15.)+.27*exp(-d2*2.7));
  }
@@ -940,7 +709,7 @@ capsized=abs(chassis.roll)>1.2&&abs(chassis.v)<2?capsized+dt:0
 if(capsized>2.5){capsized=0;tracks.reset();chassis.reset(chassis.centerX,chassis.centerZ,chassis.yaw);gi.film.reset()}
 if(now-lastSave>=500){checkpoint();lastSave=now}
 ;({x,z,yaw,v,travel:dist}=chassis)
-stream(x,z)
+land.update(x,z)
 landscape(x,z,simulationTime,tracks,chassis)
 let y=chassis.y
 car.position.set(x,y+.014,z)
@@ -1040,7 +809,7 @@ async function start(){
  markVehicle(car);wheels.forEach(markVehicle)
  boot.stage('Building terrain',.72)
  await boot.paint()
- stream(chassis.x,chassis.z)
+ land.update(chassis.x,chassis.z)
  landscape(chassis.x,chassis.z,0,tracks,chassis)
  boot.stage('Preparing light and shadows',.9)
  await boot.paint()

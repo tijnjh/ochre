@@ -1,3 +1,4 @@
+import {heightGLSL} from './terrain/index.mjs'
 import {createFilm} from './film.mjs'
 import {createOptics,lens} from './optics.mjs'
 import * as T from 'three'
@@ -57,7 +58,7 @@ void main(){
  float fade=1.-smoothstep(42.,95.,-p.z);
  gl_FragColor=vec4(indirect*.125,occlusion*.125)*fade;
 }`
-const resolve=common+lens+`
+const resolve=common+lens+heightGLSL+`
 uniform float sandStorm;uniform vec3 exposureState,solar;
 uniform mat4 eyeWorld,bodyInverse;
 uniform sampler2D groundGrid,meterValue;
@@ -109,7 +110,7 @@ void main(){
   for(int i=0;i<9;i++){
    float t=(float(i)+jitter)/9.;
    vec3 pos=eyeWorld[3].xyz+ray*(reach*t*t);
-   float ground=textureLod(groundGrid,(pos.xz*.3+.5)/576.,0.).r;
+   float ground=terrainHeight(groundGrid,pos.xz);
    float gap=max(0.,pos.y-ground);
    vec2 field=pos.xz-vec2(2.,.55)*exposureState.x;
    float band=smoothstep(.45,.88,drift(field*vec2(.061,.19))+.17*drift(field*.54));

@@ -87,9 +87,9 @@ export function sandTracks(renderer,material,body){
   uniform vec2 trackCenter,farCenter;
   `+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
    #include <normal_fragment_maps>
-   vec2 trackUV=(vMapUv*5.-trackCenter)/${span.toFixed(1)}+.5;
+   vec2 trackUV=(terrainXZ-trackCenter)/${span.toFixed(1)}+.5;
    float fade=1.-smoothstep(.39,.496,max(abs(trackUV.x-.5),abs(trackUV.y-.5)));
-   vec2 outer=(vMapUv*5.-farCenter)/${farSpan.toFixed(1)};
+   vec2 outer=(terrainXZ-farCenter)/${farSpan.toFixed(1)};
    vec3 trail=texture2D(oldTracks,outer+.5).rgb;
    trail.r=trail.b*.72;
    trail*=1.-smoothstep(.28,.49,length(outer));

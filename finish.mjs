@@ -3,7 +3,7 @@ import occlusion from './rally-ao.bin'
 
 // A small local reflection probe, refreshed a face at a time. Only landscape
 // and sky are reflected so the car never samples its own paint.
-export function finish(renderer,sky,tiles,light,ambient,uni,iron,height){
+export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
  const target=new T.WebGLCubeRenderTarget(128,{generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
  const probe=new T.CubeCamera(.15,2100,target),scene=new T.Scene()
  const dome=sky.clone(),sun=light.clone(),fill=ambient.clone(),land=new T.Group()
@@ -12,19 +12,18 @@ export function finish(renderer,sky,tiles,light,ambient,uni,iron,height){
  const distantGround=new T.MeshLambertMaterial({vertexColors:true,color:0xbbaba0})
  sun.castShadow=false
  scene.add(dome,sun,sun.target,fill,land)
- let face=-1,lastTile='',lastTime=-1,lastPos=new T.Vector3(),lastSun=new T.Vector3()
+ let face=-1,lastRevision=-1,lastTime=-1,lastPos=new T.Vector3(),lastSun=new T.Vector3()
  function reflect(car,fog,now){
   if(face>=0&&now-lastTime<32||lastPos.distanceTo(car.position)<.2&&lastSun.distanceTo(uni.sun.value)<.003&&face===0)return
   const p=car.position
-  const tile=Math.round(p.x/160)+','+Math.round(p.z/160)
-  if(tile!==lastTile){
+  if(landscape.revision!==lastRevision){
    land.clear()
-   for(const m of tiles.values())if(m.position.distanceTo(p)<530){
+   landscape.forEachNearby(p,530,(geometry,position)=>{
     // Reflections need the horizon and albedo, not the full terrain shader.
-    const copy=new T.Mesh(m.geometry,distantGround)
-    copy.position.copy(m.position);land.add(copy)
-   }
-   lastTile=tile
+    const copy=new T.Mesh(geometry,distantGround)
+    copy.position.copy(position);land.add(copy)
+   })
+   lastRevision=landscape.revision
   }
   scene.fog=fog
   probe.position.copy(p);probe.position.y+=1.38;dome.position.copy(probe.position)

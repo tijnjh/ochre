@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict'
+import { sandTracks } from './tracks.mjs'
+import * as T from 'three'
+import { createTerrain, groundMaterial } from './terrain/index.mjs'
+
+const terrain = createTerrain()
+const near = (a, b, epsilon = 1e-4) => assert(Math.abs(a - b) < epsilon, `${a} differs from ${b}`)
+// Captured before extraction, including the outcrop and a negative tile.
+for (const [x, z, y] of [
+  [0, 0, 64.99446498773],
+  [-81.3, 79.8, 104.61686748208095],
+  [135, -270, 93.20273047004082],
+  [672.4, 222.7, 11.83467604376599]
+]) {
+  near(terrain.height(x, z), y, 1e-9)
+}
+
+const scene = new T.Scene()
+const material = groundMaterial({}, { map: new T.Texture(), normalMap: new T.Texture() })
+const land = terrain.mount(scene, material)
+function tile(x, z) {
+  let result
+  land.forEachNearby(new T.Vector3(x, 0, z), 1, (geometry) => {
+    result = geometry
+  })
+  assert(result)
+  return result
+}
+land.update(-160, 0)
+assert.equal(scene.children.length, 121)
+const revision = land.revision
+land.update(-239, 0)
+assert.equal(land.revision, revision)
+const coarse = tile(-480, 0)
+const edge = tile(-320, 0)
+assert.equal(edge.attributes.position.count, 145 ** 2)
+const p = coarse.attributes.position
+// Compare actual indexed triangle interiors to the physics query on both diagonals.
+for (let i = 0; i < coarse.index.count; i += 3) {
+  const centre = new T.Vector3()
+  for (let j = 0; j < 3; j++) centre.add(new T.Vector3().fromBufferAttribute(p, coarse.index.getX(i + j)))
+  centre.divideScalar(3)
+  near(terrain.height(centre.x - 480, centre.z), centre.y)
+}
+for (let j = 0; j <= 144; j++) {
+  const fine = edge.attributes.position
+  const k = j * 145
+  near(fine.getX(k) - 320, -400)
+  near(fine.getY(k), terrain.height(-400, fine.getZ(k)))
+  near(edge.attributes.uv.getX(k), coarse.attributes.uv.getX(48))
+}
+
+// Sand texture transforms cannot change the coordinates supplied to tracks and shadows.
+sandTracks(null, material, {})
+const shader = { ...T.ShaderLib.standard, uniforms: {} }
+material.onBeforeCompile(shader)
+assert.match(shader.vertexShader, /terrainXZ=terrainPoint\.xz/)
+assert.match(shader.fragmentShader, /vec2 metres=terrainXZ/)
+assert.match(shader.fragmentShader, /terrainXZ-trackCenter/)
+assert.match(shader.fragmentShader, /terrainXZ-farCenter/)
+const point = new T.Vector2(-400, 20)
+material.map.updateMatrix()
+near(point.clone().applyMatrix3(material.map.matrix).x, -80)
+material.map.repeat.setScalar(1 / 8)
+material.map.updateMatrix()
+near(point.clone().applyMatrix3(material.map.matrix).x, -50)
+const rescaled = { ...T.ShaderLib.standard, uniforms: {} }
+material.onBeforeCompile(rescaled)
+assert.equal(rescaled.vertexShader, shader.vertexShader)
+assert.equal(rescaled.fragmentShader, shader.fragmentShader)
+let disposed = 0
+for (const geometry of [edge, coarse]) geometry.addEventListener('dispose', () => disposed++)
+land.update(-320, 0)
+assert.equal(land.revision, revision + 1)
+assert.notEqual(tile(-480, 0), coarse)
+land.update(-160, 0)
+assert.equal(tile(-480, 0), coarse)
+assert.equal(disposed, 0)
+land.update(2400, 0)
+assert.equal(disposed, 2)
+assert.equal(scene.children.length, 121)
+let released = false
+land.heights.addEventListener('dispose', () => (released = true))
+land.dispose()
+assert(released)
+assert.equal(scene.children.length, 0)
+console.log('Terrain baselines, triangle heights, streaming and disposal passed')

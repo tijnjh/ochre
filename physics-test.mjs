@@ -24,9 +24,8 @@ for(let i=0;i<540;i++){
 }
 console.log({flight,clearance,bump,settled:ramp.y})
 assert(flight>.1&&clearance>.1&&ramp.contacts===4&&Math.abs(ramp.y)<.01)
-import fs from 'node:fs'
-const src=fs.readFileSync(new URL('./main.js',import.meta.url),'utf8')
-const desert=new Function(src.slice(src.indexOf('const {sin,cos'),src.indexOf('function texture'))+src.slice(src.indexOf('function roadHeight'),src.indexOf('// Sample diffuse'))+';return roadHeight')()
+import {createTerrain} from './terrain/index.mjs'
+const {height:desert}=createTerrain()
 for(let angle of [0,.45,-.5,1.3]){
  const sim=vehicle(desert,angle)
  let air=0,deep=0,clear=0,attitude=0
