@@ -1,5 +1,5 @@
 import {collect} from './deposits.mjs'
-import {drivetrain,weather} from './dynamics.mjs'
+import {drivetrain,weather,stormCenter} from './dynamics.mjs'
 import {field} from './field.mjs'
 import {vehicleDetails} from './vehicle-details.mjs'
 import {acoustics} from './acoustics.mjs'
@@ -712,7 +712,8 @@ if(capsized>2.5){capsized=0;tracks.reset();chassis.reset(chassis.centerX,chassis
 if(now-lastSave>=500){checkpoint();lastSave=now}
 ;({x,z,yaw,v}=chassis)
 land.update(x,z)
-const storm=uni.storm.value=weather(x,z,simulationTime*.001)
+const front=stormCenter(x,z,simulationTime*.001)
+const storm=uni.storm.value=weather(x,z,simulationTime*.001,front)
 const wind=windAt(x,z,simulationTime*.001,storm)
 uni.windOffset.value.addScaledVector(wind,dt)
 landscape(x,z,simulationTime,tracks,chassis,wind)
@@ -807,7 +808,7 @@ bodywork.airflow.value=mix(bodywork.airflow.value,Math.tanh(v*.18),1-Math.exp(-d
 car.userData.storm=storm
 car.userData.heat=cl((motor.temperature-55)/48)
 bodywork.reflect(car,s.fog,simulationTime)
-gi.render(s,simulationTime*.001,abs(v),day,sun,car)
+gi.render(s,simulationTime*.001,abs(v),day,sun,car,front)
 if(photo.active)photo.after()
 requestAnimationFrame(frame)
 }

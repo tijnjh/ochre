@@ -22,8 +22,19 @@ export function drivetrain(){
  }
  return motor
 }
-export function weather(x,z,seconds){
+// A bank of dust advects with the prevailing wind. Keep neighbouring
+// centres far enough apart that only one can enter the visible terrain.
+export function stormCenter(x,z,seconds){
+ const u=seconds*7-1180,v=seconds*1.93-325
+ return [u+3600*Math.round((x-u)/3600),v+3600*Math.round((z-v)/3600)]
+}
+export function localStorm(x,z,center){
+ const r=Math.hypot((x-center[0])/390,(z-center[1])/680)
+ const t=clamp((1-r)/.57)
+ return t*t*(3-2*t)
+}
+export function weather(x,z,seconds,center=stormCenter(x,z,seconds)){
  const front=Math.sin(x*.0014+z*.00053-seconds*.008+2.9)+.16*Math.sin(z*.004-seconds*.017)
  const t=clamp((front-.61)/.42)
- return t*t*(3-2*t)
+ return Math.max(t*t*(3-2*t),localStorm(x,z,center))
 }

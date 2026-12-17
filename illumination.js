@@ -59,7 +59,7 @@ void main(){
  gl_FragColor=vec4(indirect*.125,occlusion*.125)*fade;
 }`
 const resolve=common+lens+heightGLSL+`
-uniform vec2 windOffset;uniform float sandStorm;uniform vec3 exposureState,solar;
+uniform vec2 windOffset,stormCenter;uniform float sandStorm;uniform vec3 exposureState,solar;
 uniform mat4 eyeWorld,bodyInverse;
 uniform sampler2D groundGrid,meterValue;
 float drift(vec2 q){
@@ -128,6 +128,31 @@ void main(){
   vec3 scatter=vec3(1.,.77,.5)*(.012+exposureState.z*(.68+sunlit*1.45));
   base=mix(base,scatter,1.-exp(-dust))+vec3(1.,.76,.46)*headlight*(1.-exposureState.z);
  }
+ // Intersect the view ray with the moving dust bank. Stop at opaque
+ // geometry so a nearby rock can hide the front. Evaluate only the chord.
+ vec2 origin=(eyeWorld[3].xz-stormCenter)/vec2(390.,680.);
+ vec2 direction=ray.xz/vec2(390.,680.);
+ float dd=max(dot(direction,direction),1e-10);
+ float midpoint=-dot(origin,direction)/dd;
+ vec2 closest=origin+direction*midpoint;
+ float halfSpan=sqrt(max(0.,1.-dot(closest,closest))/dd);
+ float entry=max(0.,midpoint-halfSpan);
+ float exitPoint=min(min(length(p),1050.),midpoint+halfSpan);
+ if(exitPoint>entry&&ray.y<.85){
+  float thickness=0.;
+  for(int j=0;j<6;j++){
+   float t=mix(entry,exitPoint,(float(j)+.5)/6.);
+   vec3 point=eyeWorld[3].xyz+ray*t;
+   float r=length(origin+t*direction);
+   float billow=drift((point.xz-windOffset)*.048+point.y*.022);
+   float ceiling=75.+125.*(1.-r)+68.*billow;
+   float coverage=1.-smoothstep(ceiling-48.,ceiling+24.,point.y);
+   thickness+=coverage*(1.-smoothstep(.43,1.,r))*(.48+.85*billow);
+  }
+  float depth=thickness*(exitPoint-entry)*.0024;
+  vec3 wall=vec3(.62,.36,.17)*(.022+exposureState.z*(.81+.52*sunlit));
+  base=mix(base,wall,1.-exp(-depth));
+ }
  base+=optics(st,size,exposureState.z);
  base*=texture2D(meterValue,vec2(.5)).r;
  gl_FragColor=vec4(base,1.);
@@ -139,7 +164,7 @@ export function createGI(renderer,camera,heights,windOffset){
  const full=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1),samples:Math.min(2,renderer.capabilities.maxSamples)})
  const half=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
  const size=new T.Vector2(),halfSize=new T.Vector2()
- const uniforms={windOffset,sandStorm:{value:0},solar:{value:new T.Vector3()},groundGrid:{value:heights},eyeWorld:{value:camera.matrixWorld},bodyInverse:{value:new T.Matrix4()},indirectOn:{value:true},exposureState:{value:new T.Vector3()},size:{value:size},halfSize:{value:halfSize},beauty:{value:full.texture},depthMap:{value:full.depthTexture},bounce:{value:half.texture},invProjection:{value:camera.projectionMatrixInverse}}
+ const uniforms={windOffset,stormCenter:{value:new T.Vector2()},sandStorm:{value:0},solar:{value:new T.Vector3()},groundGrid:{value:heights},eyeWorld:{value:camera.matrixWorld},bodyInverse:{value:new T.Matrix4()},indirectOn:{value:true},exposureState:{value:new T.Vector3()},size:{value:size},halfSize:{value:halfSize},beauty:{value:full.texture},depthMap:{value:full.depthTexture},bounce:{value:half.texture},invProjection:{value:camera.projectionMatrixInverse}}
  function pass(fragmentShader){
   return new FullScreenQuad(new T.ShaderMaterial({uniforms,fragmentShader,depthTest:false,depthWrite:false,
    vertexShader:'varying vec2 st; void main(){st=uv; gl_Position=vec4(position.xy,0.,1.);}'}))
@@ -150,7 +175,8 @@ export function createGI(renderer,camera,heights,windOffset){
  return {
   film,
   toggle(){enabled=!enabled},
-  render(scene,time,speed,day,sun,car){
+  render(scene,time,speed,day,sun,car,front){
+   uniforms.stormCenter.value.fromArray(front)
    uniforms.sandStorm.value=car.userData.storm||0
    uniforms.exposureState.value.set(time,speed,day);uniforms.indirectOn.value=enabled
    if(!supported){renderer.render(scene,camera);return}
