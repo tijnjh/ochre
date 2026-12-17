@@ -29,3 +29,13 @@ export function dustDevils(scene,height,vapor){
   })
  }
 }
+
+// A travelling pressure wave with slower crosswind variation. Integrate
+// displacement so a gust never teleports suspended sand or cloud shadows.
+export function windAt(x,z,time,storm){
+ const wave=Math.sin(x*.043+z*.013-time*.58)
+ const gust=.5+.5*Math.sin(x*.019-z*.031-time*.82+wave)
+ const speed=1.15+1.6*gust+5.8*storm
+ const bearing=.27+.24*Math.sin(z*.012+time*.29)+.12*wave
+ return new T.Vector2(speed*Math.cos(bearing),speed*Math.sin(bearing))
+}

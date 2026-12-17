@@ -28,3 +28,8 @@ for(const height of [0,7]){
  assert(car.v>15)
 }
 console.log('Drivetrain, landing damage, tire leaks and weather passed')
+import {windAt} from './wind.mjs'
+const breeze=windAt(12,30,18,0)
+assert(breeze.equals(windAt(12,30,18,0)))
+assert(breeze.distanceTo(windAt(120,30,18,0))>.1)
+assert(windAt(12,30,18,1).length()>breeze.length()+5)

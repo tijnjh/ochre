@@ -59,7 +59,7 @@ void main(){
  gl_FragColor=vec4(indirect*.125,occlusion*.125)*fade;
 }`
 const resolve=common+lens+heightGLSL+`
-uniform float sandStorm;uniform vec3 exposureState,solar;
+uniform vec2 windOffset;uniform float sandStorm;uniform vec3 exposureState,solar;
 uniform mat4 eyeWorld,bodyInverse;
 uniform sampler2D groundGrid,meterValue;
 float drift(vec2 q){
@@ -112,7 +112,7 @@ void main(){
    vec3 pos=eyeWorld[3].xyz+ray*(reach*t*t);
    float ground=terrainHeight(groundGrid,pos.xz);
    float gap=max(0.,pos.y-ground);
-   vec2 field=pos.xz-vec2(2.,.55)*exposureState.x;
+   vec2 field=pos.xz-windOffset;
    float band=smoothstep(.45,.88,drift(field*vec2(.061,.19))+.17*drift(field*.54));
    float mass=exp(-gap*.36)*band*t*reach*.0016;
    // Saltating grains travel in narrow streaks just above the surface.
@@ -133,13 +133,13 @@ void main(){
  gl_FragColor=vec4(base,1.);
  #include <colorspace_fragment>
 }`
-export function createGI(renderer,camera,heights){
+export function createGI(renderer,camera,heights,windOffset){
  let enabled=true
  const supported=renderer.extensions.has('EXT_color_buffer_float')
  const full=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1),samples:Math.min(2,renderer.capabilities.maxSamples)})
  const half=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
  const size=new T.Vector2(),halfSize=new T.Vector2()
- const uniforms={sandStorm:{value:0},solar:{value:new T.Vector3()},groundGrid:{value:heights},eyeWorld:{value:camera.matrixWorld},bodyInverse:{value:new T.Matrix4()},indirectOn:{value:true},exposureState:{value:new T.Vector3()},size:{value:size},halfSize:{value:halfSize},beauty:{value:full.texture},depthMap:{value:full.depthTexture},bounce:{value:half.texture},invProjection:{value:camera.projectionMatrixInverse}}
+ const uniforms={windOffset,sandStorm:{value:0},solar:{value:new T.Vector3()},groundGrid:{value:heights},eyeWorld:{value:camera.matrixWorld},bodyInverse:{value:new T.Matrix4()},indirectOn:{value:true},exposureState:{value:new T.Vector3()},size:{value:size},halfSize:{value:halfSize},beauty:{value:full.texture},depthMap:{value:full.depthTexture},bounce:{value:half.texture},invProjection:{value:camera.projectionMatrixInverse}}
  function pass(fragmentShader){
   return new FullScreenQuad(new T.ShaderMaterial({uniforms,fragmentShader,depthTest:false,depthWrite:false,
    vertexShader:'varying vec2 st; void main(){st=uv; gl_Position=vec4(position.xy,0.,1.);}'}))

@@ -29,7 +29,7 @@ export function spray(scene,body,height,dust,finish,vapor,car){
  let cursor=0,budget=0,cloud=0,fanBudget=0
  const toCloud=new T.Vector3(),sunlit=new T.Color(0xffdfad)
  const sand=new T.Color(),clamp=x=>Math.max(0,Math.min(1,x))
- return (dt,day,soil,sun,eye,throttle)=>{
+ return (dt,day,soil,sun,eye,throttle,wind=new T.Vector2(2,.55))=>{
   clock+=dt;exhaust=Math.min(2,exhaust+dt*(10+throttle*12))
   for(const o of fumes){
    o.life-=dt
@@ -42,8 +42,8 @@ export function spray(scene,body,height,dust,finish,vapor,car){
    }
    o.visible=o.life>0
    if(!o.visible)continue
-   o.position.x+=dt*(Math.sin(body.yaw)*o.drift+.42)
-   o.position.z+=dt*Math.cos(body.yaw)*o.drift
+   o.position.x+=dt*(Math.sin(body.yaw)*o.drift+.23*wind.x)
+   o.position.z+=dt*(Math.cos(body.yaw)*o.drift+.23*wind.y)
    o.position.y+=dt*(.31+.28*(1-o.life))
    o.scale.setScalar(.18+(1-o.life)*.76)
    o.material.opacity=o.life*(.068+throttle*.12)*(.24+.76*day)
@@ -141,7 +141,7 @@ export function spray(scene,body,height,dust,finish,vapor,car){
     const wake=Math.exp(-age*2.7)
     o.material.rotation+=dt*o.spin
     o.position.y+=dt*(.38+o.strength*.55+.25*Math.sin(clock*3+o.variation*9))
-    o.position.x+=dt*(1.64+o.vx*wake+.72*Math.sin(age*3+o.spin*4));o.position.z+=dt*(.52+o.vz*wake+.4*Math.cos(age*4+o.spin*6))
+    o.position.x+=dt*(wind.x+o.vx*wake+.72*Math.sin(age*3+o.spin*4));o.position.z+=dt*(wind.y+o.vz*wake+.4*Math.cos(age*4+o.spin*6))
     const forward=Math.pow(Math.max(0,toCloud.subVectors(o.position,eye).normalize().dot(sun)),6)*day
     o.material.color.copy(o.soil).lerp(sunlit,.14+.55*forward).multiplyScalar(.69+forward*1.35)
     const width=o.variation*(.86+age*(2.55+o.strength*1.55))

@@ -86,11 +86,11 @@ function rock(seed){
 }
 export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
  const drainage=catchment(height)
- const path={value:null},trackOrigin={value:null},span={value:0},vehicle={value:new T.Vector4()},wind={value:0},dummy=new T.Object3D(),color=new T.Color(),groups=[]
+ const path={value:null},trackOrigin={value:null},span={value:0},vehicle={value:new T.Vector4()},wind={value:0},gust={value:new T.Vector2()},dummy=new T.Object3D(),color=new T.Color(),groups=[]
  const foliage=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.93,vertexColors:true})
  foliage.onBeforeCompile=shader=>{
-  Object.assign(shader.uniforms,{windTime:wind,path,trackOrigin,span,vehicle})
-  shader.vertexShader='uniform float windTime,span;uniform sampler2D path;uniform vec2 trackOrigin;uniform vec4 vehicle;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+  Object.assign(shader.uniforms,{windTime:wind,gust,path,trackOrigin,span,vehicle})
+  shader.vertexShader='uniform vec2 gust;uniform float windTime,span;uniform sampler2D path;uniform vec2 trackOrigin;uniform vec4 vehicle;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
   #include <begin_vertex>
   vec2 root=instanceMatrix[3].xz,uvMark=(root-trackOrigin)/span+.5;
   float pressure=0.;
@@ -102,7 +102,10 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
   transformed.y*=1.-bend*.89;
   transformed.x+=.28*bend*max(0.,position.y);
   float phase=instanceMatrix[3].x*.47+instanceMatrix[3].z*.22-windTime*1.6;
-  transformed.x+=max(0.,position.y)*((.041+.025*sin(phase*.23))*sin(phase)+.014*sin(phase*2.86));
+  // Convert the shared world wind into each randomly rotated plant frame.
+  vec3 flow=vec3(gust.x,0.,gust.y);
+  vec2 lean=vec2(dot(flow,normalize(instanceMatrix[0].xyz)),dot(flow,normalize(instanceMatrix[2].xyz)));
+  transformed.xz+=lean*max(0.,position.y)*(1.-bend)*(.029+.013*sin(phase)+.007*sin(phase*2.86));
   `)
  }
  const stone=new T.MeshStandardMaterial({roughness:1,flatShading:true})
@@ -166,9 +169,10 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
  scatter('yucca',6.3,101,2,1.14,.39,61)
  scatter('sage',4.6,90,3,1.04,.34,70)
  scatter('snag',11,118,2,1.74,.4,82)
- return (x,z,now,tracks,body)=>{
+ return (x,z,now,tracks,body,air)=>{
   drainage.prune(x,z)
   path.value=tracks.texture;trackOrigin.value=tracks.center;span.value=tracks.span
   vehicle.value.set(x,z,body.yaw,Math.max(0,1-Math.max(0,body.y-height(x,z))*1.6))
+  if(air)gust.value.copy(air)
   wind.value=now*.001;for(const refresh of groups)refresh(x,z)}
 }

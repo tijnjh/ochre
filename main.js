@@ -76,7 +76,7 @@ const ground=groundMaterial(uni,{
  map:surface(grit,true),normalMap:surface(relief),cliffColor,cliffNormals,gravelColor,gravelNormals
 })
 const land=mount(s,ground)
-const gi=createGI(r,c,land.heights)
+const gi=createGI(r,c,land.heights,uni.windOffset)
 let sky=new T.Mesh(new T.SphereGeometry(1600,48,32),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:uni,vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`
 varying vec3 v;uniform vec3 moon;uniform float storm;uniform vec3 sun,top,edge;uniform float day;uniform sampler2D cloudField,panorama;uniform vec2 windOffset;
 ${mountainsGLSL}
@@ -582,7 +582,7 @@ const vapor=texture(128,(i,j)=>{
  const grain=.3+.65*n(i/27,j/27)+.28*n(i/9,j/9)+.16*n(i/4,j/4)
  return [1,1,1,grain*sm(1-Math.hypot(i-64,j-64)/64)]
 })
-import {dustDevils} from './wind.mjs'
+import {dustDevils,windAt} from './wind.mjs'
 const vortices=dustDevils(s,roadHeight,vapor)
 let dust=Array.from({length:192},()=>{let o=new T.Sprite(new T.SpriteMaterial({map:vapor,transparent:true,depthWrite:false,color:0xe9b178}));s.add(o);o.life=0;return o})
 let prev=0,cam=0,cy,boom=8.05,bank=0,sway=0
@@ -704,7 +704,10 @@ if(capsized>2.5){capsized=0;tracks.reset();chassis.reset(chassis.centerX,chassis
 if(now-lastSave>=500){checkpoint();lastSave=now}
 ;({x,z,yaw,v}=chassis)
 land.update(x,z)
-landscape(x,z,simulationTime,tracks,chassis)
+const storm=uni.storm.value=weather(x,z,simulationTime*.001)
+const wind=windAt(x,z,simulationTime*.001,storm)
+uni.windOffset.value.addScaledVector(wind,dt)
+landscape(x,z,simulationTime,tracks,chassis,wind)
 let y=chassis.y
 car.position.set(x,y+.014,z)
 car.quaternion.copy(chassis.quaternion)
@@ -761,14 +764,12 @@ if(photo.active){
  photo.before()
 }else c.rotateZ(bank)
 t=(t+dt/50)%24
-const storm=uni.storm.value=weather(x,z,simulationTime*.001)
 worldDetail(x,z,simulationTime*.001,uni.day.value)
 let angle=(t-6)*PI/12,e=sin(angle),day=sm((e+.14)/.24),gold=sm((e+.09)/.18)*(1-sm((e-.08)/.54))
 let sun=uni.sun.value.set(-.22*cos(angle)-.57*max(0,e),e,.93*cos(angle)).normalize()
 const lunarAngle=angle+PI+simulationTime*.001*2*PI/(1200*29.53)
 const moon=uni.moon.value.set(-.22*cos(lunarAngle)-.57*max(0,sin(lunarAngle)),sin(lunarAngle),.93*cos(lunarAngle)).normalize()
 sky.position.copy(c.position);uni.day.value=day
-uni.windOffset.value.set(simulationTime*.002,simulationTime*.00055)
 vortices(x,z,simulationTime*.001,day)
 district(x,z)
 contactShade.update(x,z)
@@ -787,7 +788,7 @@ light.target.position.copy(car.position);light.position.copy(car.position).addSc
 motionMaterials.get(headlamp).emissiveIntensity=(1-day)*2.1+.05
 sampleGround(dt,x,z,sun)
 const zone=biome(x,z),k=Math.floor(zone)
-if(!photo.active)throwSand(dt,day,colors[k].clone().lerp(colors[k+1],zone-k),sun,c.position,abs(go))
+if(!photo.active)throwSand(dt,day,colors[k].clone().lerp(colors[k+1],zone-k),sun,c.position,abs(go),wind)
 tracks.draw()
 bodywork.airflow.value=mix(bodywork.airflow.value,Math.tanh(v*.18),1-Math.exp(-dt*.65))
 car.userData.storm=storm
