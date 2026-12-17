@@ -1,3 +1,4 @@
+import {deflection,compression,deformRubber} from './tire.mjs'
 import {collect} from './deposits.mjs'
 import {drivetrain,weather,stormCenter} from './dynamics.mjs'
 import {field} from './field.mjs'
@@ -333,6 +334,7 @@ const coupeReady=new GLTFLoader().parseAsync(fastback.buffer,'').then(({scene})=
  panes.castShadow=false
  bodywork.apply(panes,'pane',fastbackAO)
 })
+const tireSlip=wheels.map(()=>({value:0}))
 const tirePlanes=wheels.map(()=>new T.Vector4(0,1,0,0))
 wheels.forEach(w=>w.scale.set(.91,.82,.82))
 const finishes={Metal_Brushed:steel,Paint_SatinGraphite:paint,Tyre_Rubber:tread,Trim_Black:trim,Light_Red:red,Light_White:headlamp,Glass_DarkTint:glass,Carbon_Dark:black,Wheel_Disc:rim}
@@ -360,7 +362,11 @@ const rallyReady=new GLTFLoader().parseAsync(rally.buffer,'').then(({scene})=>{
    mesh.material.customProgramCacheKey=()=>src.customProgramCacheKey()
    mesh.material.onBeforeCompile=shader=>{
     src.onBeforeCompile(shader)
-    shader.uniforms.contactPlane={value:tirePlanes[idx]}
+    deformRubber(shader,tirePlanes[idx],tireSlip[idx])
+   }
+   mesh.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking})
+   mesh.customDepthMaterial.onBeforeCompile=shader=>{
+    deformRubber(shader,tirePlanes[idx],tireSlip[idx])
    }
   }
   if(mat===headlamp||mat===red)mesh.material=mat
@@ -728,10 +734,9 @@ wheels.forEach((w,i)=>{
   collect(bodywork.depositsByWheel[i],tire,wheelSoil,abs(v)*dt)
  }
  contactPoints[i].set(tire.x,tire.z,Math.exp(-max(0,tire.y-tire.ground)*5))
- const pressure=tire.touch?cl(.28+.55*tire.load+.46*(1-tire.pressure)):0
- tirePlanes[i].set(tire.nx||0,tire.groundNormalY||1,tire.nz||0,pressure)
- w.scale.y=w.scale.z=.82*(1-.18*(1-tire.pressure))
- w.position.set(tire.x,tire.y+.4264-.043*pressure,tire.z)
+ tireSlip[i].value=Math.tanh(tire.slip*.41)
+ tirePlanes[i].set(tire.nx||0,tire.groundNormalY||1,tire.nz||0,compression(tire))
+ w.position.set(tire.x,tire.y+.4264-deflection(tire),tire.z)
  w.quaternion.copy(tire.rotation)
  car.worldToLocal(linkBottom.copy(w.position))
  linkBottom.x*=.8;linkBottom.y-=.08

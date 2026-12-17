@@ -60,7 +60,7 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
   mat.onBeforeCompile=shader=>{
    Object.assign(shader.uniforms,{damage,airflow,soilLayers:{value:depositsByWheel},envLocal:{value:target.texture},grime:dust,earth:tint,rust:{value:iron.map},wearMap:{value:height},sunDir:uni.sun,daytime:uni.day})
    const vary='varying vec3 panelPos,panelNormal; varying float ao;\n'
-   shader.vertexShader=vary+'uniform vec4 damage,contactPlane;attribute float cavity;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   shader.vertexShader=vary+'uniform vec4 damage;attribute float cavity;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
     #include <begin_vertex>
     panelPos=position;panelNormal=normal;ao=cavity;
     ${painted?`
@@ -70,13 +70,7 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
      transformed.z-=sign(position.z)*crush*crease*(.22+.055*sin(position.y*33.+position.x*9.));
      transformed.y+=crush*crease*.08*sin(position.x*11.);
     `:''}
-    ${rubber?`
-     // Flatten the rotating tread along the actual ground normal.
-     vec3 axis=normalize(vec3(dot(modelMatrix[0].xyz,contactPlane.xyz),dot(modelMatrix[1].xyz,contactPlane.xyz),dot(modelMatrix[2].xyz,contactPlane.xyz)));
-     float bite=max(0.,-.465-dot(position,axis))*contactPlane.w;
-     transformed+=axis*bite;
-     transformed.x*=1.+bite*1.43;
-    `:''}`)
+`)
    shader.fragmentShader=vary+`
     uniform samplerCube envLocal;
     uniform sampler2D rust,wearMap;

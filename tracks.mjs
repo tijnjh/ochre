@@ -1,3 +1,4 @@
+import {compression} from './tire.mjs'
 import * as T from 'three'
 
 // Rasterize recent wheel paths into a world-aligned height field. Red is
@@ -61,7 +62,7 @@ export function sandTracks(renderer,material,body){
   const dx=x-prev.x,dz=z-prev.z,length=Math.hypot(dx,dz)
   if(length<.084)return
   if(length>1.5){history[i]=null;return}
-  const width=.37+.155*Math.abs(slip)+1.4*w.sink
+  const width=.34+Math.min(.095,compression(w))+.155*Math.abs(slip)+1.4*w.sink
   const next={x,z,d:prev.d+length,slip,load,nx:-dz/length*width,nz:dx/length*width}
   if(prev.nx===undefined){prev.nx=next.nx;prev.nz=next.nz}
   const start=cursor*4
