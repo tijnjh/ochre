@@ -82,6 +82,9 @@ vec3 optics(vec2 uv,vec2 resolution,float day){
   vec2 d=p-axis;
   float r=length(d),a=atan(d.y,d.x);
   float glare=.115*exp(-r*3.8)+.22*exp(-r*13.);
+  vec2 cell=p*94.;
+  float mote=fract(sin(dot(floor(cell),vec2(71.1,13.7)))*4375.3);
+  glare*=1.+.42*smoothstep(.94,1.,mote)*(1.-smoothstep(.02,.31,length(fract(cell)-.5)));
   float spikes=pow(abs(cos(a*5.+.38)),72.)*.45*exp(-r*12.);
   vec2 lensAxis=vec2(dot(d,vec2(.945,.327)),dot(d,vec2(-.327,.945)));
   float streak=.27*exp(-abs(lensAxis.y)*490.-abs(lensAxis.x)*9.);

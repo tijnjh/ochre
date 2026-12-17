@@ -78,3 +78,16 @@ assert(side>1)
 run(slide,150,1,0)
 assert(Math.abs(slide.tires[1].slip)<.2)
 console.log({initialGrip,side})
+
+for(const softness of [0,1]){
+ const settled=vehicle(flat,0,()=>1-softness,()=>softness)
+ run(settled,180,0,0)
+ assert(Math.abs(settled.y+.034*softness)<.002)
+ assert(settled.tires.every(t=>t.touch&&Math.abs(t.sink-.034*softness)<.002))
+}
+const crossing=vehicle(flat,0,()=>0,(_,z)=>z<0?1:0)
+run(crossing,180,0,0)
+assert(crossing.tires.every((t,i)=>i%2?t.sink===0:t.sink>.025))
+crossing.reset(0,20)
+run(crossing,120,0,0)
+assert(crossing.tires.every(t=>t.sink===0))

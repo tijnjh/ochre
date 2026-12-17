@@ -42,6 +42,11 @@ function outcrop(x,z){
  let cracks=1-abs(n(x/18,z/18+key)*2-1)
  return sm((124-Math.hypot(u,w))/30)*(skirt*26+crest*(24+seed*25+8*n(b/32,key)+cracks*4)-skirt*gullies*6+skirt*(n(x/7,z/7)-.5)*4)
 }
+// Seasonal channels wander across the flats and disappear under dunes.
+function channel(x,z){
+ const bank=abs(z+95+42*sin(x*.009)+12*sin(x*.036)+8*n(x/19,z/27)-310*Math.round((z+95)/310))
+ return sm((13-bank)/10)*sm((abs(shoulder(x,z))-4)/9)*sm(abs(biome(x,z)-1)*1.6)
+}
 function h(x,z){let b=biome(x,z),d=sm(1-abs(b-1)),f=sm(b*1.6),a=n(x/90,z/90)
 // Shared by the render mesh and Cannon heightfield.
 let wash=n(x/17+8,z/12),roughness=.12+.48*sm((wash-.28)*1.8)
@@ -52,7 +57,7 @@ const phase=x*.033+z*.024+2.25*a+1.18*n(x/175+11,z/145)
 const crest=14*sin(phase)+2.25*sin(2*phase+.54)-.85*sin(3*phase)
 const dunes=mix(10*sin(x*.047+z*.035+3*a),crest,belt)
 const shoulderFade=sm((abs(shoulder(x,z))-3)/14)
-return relief*(.23+.77*f)*(.16+.84*shoulderFade)*(1-.8*belt)+outcrop(x,z)*(1-belt)*(.15+.85*sm((abs(shoulder(x,z))-6)/65))+f*(18*a+(1-.77*belt)*(4*n(x/31,z/31)+.45*n(x/8,z/8))+d*dunes+sm((a-.55)*3)*16)+65*sm((n(x/380+2,z/380)-.46)*3)*f}
+return -.48*channel(x,z)+relief*(.23+.77*f)*(.16+.84*shoulderFade)*(1-.8*belt)+outcrop(x,z)*(1-belt)*(.15+.85*sm((abs(shoulder(x,z))-6)/65))+f*(18*a+(1-.77*belt)*(4*n(x/31,z/31)+.45*n(x/8,z/8))+d*dunes+sm((a-.55)*3)*16)+65*sm((n(x/380+2,z/380)-.46)*3)*f}
 function texture(size,fn){let data=new Uint8Array(size*size*4)
 for(let j=0;j<size;j++)for(let i=0;i<size;i++)data.set([...fn(i,j).map(v=>255*cl(v)),255].slice(0,4),4*(i+j*size))
 let t=new T.DataTexture(data,size,size);t.wrapS=t.wrapT=T.RepeatWrapping;t.generateMipmaps=true;t.minFilter=T.LinearMipMapLinearFilter;t.magFilter=T.LinearFilter;t.needsUpdate=true;return t}
@@ -79,10 +84,10 @@ import rockRelief from './mats/rock_nor_gl.jpg'
 const cliffColor=surface(rockFace,true),cliffNormals=surface(rockRelief)
 const gravelColor=surface(shale,true),gravelNormals=surface(shaleNormals)
 ground.onBeforeCompile=shader=>{
- const vary='varying float corridor; varying float duneCover; varying vec3 hazeRay; varying vec3 terrainNormal; varying float elevation;\n'
- shader.vertexShader=vary+'attribute float routeData; attribute float aeolian;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+ const vary='varying float river; varying float corridor; varying float duneCover; varying vec3 hazeRay; varying vec3 terrainNormal; varying float elevation;\n'
+ shader.vertexShader=vary+'attribute float riverBed; attribute float routeData; attribute float aeolian;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
  #include <begin_vertex>
- duneCover=aeolian; corridor=routeData;
+ river=riverBed; duneCover=aeolian; corridor=routeData;
  hazeRay=(modelMatrix*vec4(position,1.)).xyz-cameraPosition;
  terrainNormal=normal;
  elevation=position.y;
@@ -128,6 +133,7 @@ ground.onBeforeCompile=shader=>{
  float wash=terrainNoise(metres*vec2(.17,.39)+broad*2.);
  float breakup=terrainNoise(metres*1.65);
  float gravel=(1.-.96*duneCover)*smoothstep(.48,.74,.38*broad+.42*wash+.2*breakup);
+ gravel=max(gravel,smoothstep(.15,.83,river+.18*(breakup-.5))*.94);
  vec2 gravelUV=metres*.39+.12*vec2(broad,wash);
  vec3 fine=texture2D(map,vMapUv).rgb;
  vec3 stones=texture2D(gravelColor,gravelUV).rgb;
@@ -200,6 +206,10 @@ ground.onBeforeCompile=shader=>{
  diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.86,.64,.46),vec3(1.09,.94,.78),sweep),duneCover);
  vec3 stoneTint=mix(vec3(.86,.87,.96),vec3(1.16,.98,.85),smoothstep(.06,.68,vColor.r));
  diffuseColor.rgb=mix(diffuseColor.rgb,rock*stoneTint*(.57+.56*strata+.28*broad),bedrock);
+ // Wind has filled most of a former trail crossing the current road.
+ float oldLane=abs(mod(metres.y-.37*metres.x+5.*sin(metres.x*.053)+115.,230.)-115.);
+ float oldRut=1.-smoothstep(.055,.21+fwidth(oldLane),abs(oldLane-.92));
+ diffuseColor.rgb*=1.-.17*oldRut*smoothstep(.31,.71,wash)*(1.-road)*(1.-bedrock)*(1.-smoothstep(27.,94.,length(hazeRay)));
  diffuseColor.rgb*=1.-crust*.46;
  diffuseColor.rgb*=1.-road*(.13+.23*rut+.11*broad);
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.076,.064,.052)*(.66+stones.r*1.6+breakup*.36)+stripe*vec3(.35,.225,.07),asphalt);
@@ -229,11 +239,13 @@ ground.onBeforeCompile=shader=>{
  `)
 }
 const colors=['#e7deca','#e1bf90','#cba176','#a57655','#534c42'].map(x=>new C(x))
-function patch(X,Z){let N=48,L=160,g=new T.PlaneGeometry(L,L,N,N);g.rotateX(-PI/2);let {position:p,uv}=g.attributes,col=[],cover=[],lanes=[]
+function patch(X,Z){let N=48,L=160,g=new T.PlaneGeometry(L,L,N,N);g.rotateX(-PI/2);let {position:p,uv}=g.attributes,col=[],cover=[],lanes=[],beds=[]
 for(let i=0;i<p.count;i++){let x=X*L+p.getX(i),z=Z*L+p.getZ(i),b=biome(x,z),k=Math.floor(b);p.setY(i,h(x,z));uv.setXY(i,x/5,z/5)
+beds.push(channel(x,z))
 lanes.push(sm((.64-b)*3.1))
 cover.push(sm(1-abs(b-1)*1.35))
 col.push(...colors[k].clone().lerp(colors[k+1],sm(b-k)).multiplyScalar(.73+.32*n(x/22,z/22)+.19*n(x/3.2,z/3.2)).toArray())}
+g.setAttribute('riverBed',new T.Float32BufferAttribute(beds,1))
 g.setAttribute('routeData',new T.Float32BufferAttribute(lanes,1))
 g.setAttribute('aeolian',new T.Float32BufferAttribute(cover,1))
 ridges.tile(X,Z,p)
@@ -621,6 +633,11 @@ function lines(x,z){
  pole.rotation.z=lean(k)
  if(!intact(k)){
   part(new T.CylinderGeometry(.13,.18,2.8,8),wood,0,1.35,0,pole)
+  const fallen=part(new T.CylinderGeometry(.1,.14,6.1,8),wood,0,0,0,pole)
+  const tip=new V(X-5.8,roadHeight(X-5.8,Z+1.6)+.12,Z+1.6)
+  pole.worldToLocal(tip)
+  fallen.position.copy(tip).multiplyScalar(.5)
+  fallen.quaternion.setFromUnitVectors(new V(0,1,0),tip.normalize())
   continue
  }
  part(new T.CylinderGeometry(.104,.185,9,10),wood,0,4.35,0,pole)
@@ -643,7 +660,7 @@ function lines(x,z){
  }}
  }}
 import {desertFlora} from './desert.mjs'
-const landscape=desertFlora(s,roadHeight,n,biome,shoulder)
+const landscape=desertFlora(s,roadHeight,n,biome,shoulder,channel)
 let keys={},x=0,z=0,yaw=0,v=0,t=12,look=-.48,pitch=0,dist=0,audio,engine
 let gear=0,rpm=780,shift=0
 import {chassisAudio} from './chassis-audio.mjs'
@@ -675,6 +692,16 @@ function sound(){
  let noise=audio.createBuffer(1,sr*3,sr)
  let data=noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=2*Math.random()-1
  let left=layer(pulses(0),'lowpass',250,.6),right=layer(pulses(1),'lowpass',220,.7),intake=layer(noise,'bandpass',400,2),road=layer(noise,'lowpass',500,.4),wind=layer(noise,'bandpass',900,.8)
+ const seal=layer(noise,'bandpass',1500,24),sand=layer(noise,'highpass',3300,.7)
+ let heat=0,tick=0
+ function ping(frequency,level){
+  const tone=audio.createOscillator(),gain=audio.createGain(),now=audio.currentTime
+  tone.frequency.value=frequency
+  gain.gain.setValueAtTime(level,now)
+  gain.gain.exponentialRampToValueAtTime(.00001,now+.055)
+  tone.connect(gain).connect(master)
+  tone.start();tone.stop(now+.06)
+ }
  engine=(dt,speed,throttle)=>{
  let ratios=[520,321,221,167,128]
  shift=max(0,shift-dt)
@@ -685,7 +712,20 @@ function sound(){
  rpm+= (target-rpm)*(1-Math.exp(-dt*9))
  let rate=rpm/900,amp=.13+.135*load+.014*rate
  left(rate,amp,185+load*360+rate*38);right(rate,amp*.91,145+load*310+rate*42)
- intake(.91,.018+load*.1,180+rate*82);road(.65+speed*.019,speed*.004*chassis.contacts/4,380+speed*8);wind(1.13,speed*speed*.000048,720)
+ intake(.91,.018+load*.1,180+rate*82);wind(1.13,speed*speed*.000048,720)
+ const rolling=cl(speed/24)*chassis.contacts/4
+ const gravel=channel(chassis.x,chassis.z),packed=compaction(chassis.x,chassis.z)
+ const loose=(1-packed)*(1-gravel)
+ road(.65+speed*.019,rolling*(.08+.05*gravel),270+speed*8+packed*390+gravel*920)
+ sand(.83,rolling*loose*.022,2800)
+ seal(.94,.044*cl((speed-12)/22)**2,1050+speed*23+chassis.roll*260)
+ if(Math.random()<dt*rolling*(12*loose+23*gravel))ping(630+Math.random()*1650,.005+.017*gravel)
+ heat=cl(heat+dt*(cl(speed/12)*.13-.023))
+ tick-=dt
+ if(speed<.35&&heat>.09&&tick<=0){
+  ping(1850+Math.random()*950,.022*heat)
+  tick=(.4+Math.random()*1.8)/Math.sqrt(heat)
+ }
  }
  engine(0,0,0)
 }
@@ -804,6 +844,8 @@ const vapor=texture(128,(i,j)=>{
  const grain=.3+.65*n(i/27,j/27)+.28*n(i/9,j/9)+.16*n(i/4,j/4)
  return [1,1,1,grain*sm(1-Math.hypot(i-64,j-64)/64)]
 })
+import {dustDevils} from './wind.mjs'
+const vortices=dustDevils(s,roadHeight,vapor)
 let dust=Array.from({length:192},()=>{let o=new T.Sprite(new T.SpriteMaterial({map:vapor,transparent:true,depthWrite:false,color:0xe9b178}));s.add(o);o.life=0;return o})
 let prev=0,cam=0,cy,boom=8.05,bank=0,sway=0
 function roadHeight(x,z){
@@ -849,7 +891,7 @@ function compaction(x,z){
  const b=biome(x,z),dune=sm(1-abs(b-1)*1.35)
  return max(.54*sm((.64-b)*3.1),sm((5.5-abs(shoulder(x,z)))/2.4)*(.81-.69*dune))
 }
-const chassis=vehicle(roadHeight,0,compaction)
+const chassis=vehicle(roadHeight,0,compaction,(x,z)=>(1-compaction(x,z))**2*(1-channel(x,z))*(1-sm(biome(x,z)-2)))
 restoreLocation(chassis)
 // Settle the suspension before the first exposure, without emitting tire marks.
 for(let step=0;step<5;step++)chassis.advance(.1,0,0)
@@ -969,6 +1011,7 @@ let angle=(t-6)*PI/12,e=sin(angle),day=sm((e+.14)/.24),gold=sm((e+.09)/.18)*(1-s
 let sun=uni.sun.value.set(-.22*cos(angle)-.57*max(0,e),e,.93*cos(angle)).normalize()
 sky.position.copy(c.position);uni.day.value=day
 uni.windOffset.value.set(simulationTime*.002,simulationTime*.00055)
+vortices(x,z,simulationTime*.001,day)
 district(x,z,simulationTime*.001,day)
 contactShade.update(x,z)
 const midday=sm((e-.56)/.44)

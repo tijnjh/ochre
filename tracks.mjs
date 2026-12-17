@@ -61,7 +61,7 @@ export function sandTracks(renderer,material,body){
   const dx=x-prev.x,dz=z-prev.z,length=Math.hypot(dx,dz)
   if(length<.084)return
   if(length>1.5){history[i]=null;return}
-  const width=.39+.155*Math.abs(slip)
+  const width=.37+.155*Math.abs(slip)+1.4*w.sink
   const next={x,z,d:prev.d+length,slip,load,nx:-dz/length*width,nz:dx/length*width}
   if(prev.nx===undefined){prev.nx=next.nx;prev.nz=next.nz}
   const start=cursor*4

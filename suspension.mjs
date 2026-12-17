@@ -1,7 +1,7 @@
 import {World,Body,Box,Vec3,Heightfield,RaycastVehicle} from 'cannon-es'
 const {abs,min,max,exp,atan2,sin,cos}=Math
 const dt=1/120, grid=160/48, radius=.4264, cg=.635
-export function vehicle(terrain,heading=0,compaction=()=>0){
+export function vehicle(terrain,heading=0,compaction=()=>0,softness=()=>0){
  const world=new World({gravity:new Vec3(0,-9.81,0)})
  // The only solid contacts here are chassis vs. terrain. Cannon's default
  // friction bound is applied per triangle, so a skim can brake several times.
@@ -159,7 +159,8 @@ export function vehicle(terrain,heading=0,compaction=()=>0){
   rigid.position.set(x,terrain(x,z)+cg+.08,z)
   safe=[x,z,yaw]
   rigid.velocity.setZero();rigid.angularVelocity.setZero();rigid.aabbNeedsUpdate=true
-  for(const tire of state.tires){tire.grip=1;tire.unloaded=0;tire.slip=0}
+  for(const wheel of drive.wheelInfos){wheel.isInContact=false;wheel.radius=radius}
+  for(const tire of state.tires){tire.sink=0;tire.touch=false;tire.grip=1;tire.unloaded=0;tire.slip=0}
   state.steer=0;state.air=0;state.impact=0
   stream();read()
  }
@@ -175,6 +176,11 @@ export function vehicle(terrain,heading=0,compaction=()=>0){
    // Torque-limited at launch, power-limited at speed. No slope or speed overrides.
    const thrust=braking?0:gas*min(9250,137000/max(speed,1))*(gas<0?max(0,1-speed/13):1)
    for(let i=0;i<4;i++){
+    // Shorten the supported radius as grains yield under the previous load.
+    const tire=state.tires[i],wheel=drive.wheelInfos[i]
+    const sink=tire.touch ? .034*softness(tire.hitX,tire.hitZ)*min(1.35,tire.load) : 0
+    tire.sink+=(sink-tire.sink)*(1-exp(-dt*(tire.touch?9:22)))
+    wheel.radius=radius-tire.sink
     drive.setSteeringValue(i%2===0?state.steer:0,i)
     drive.applyEngineForce(thrust*.25,i)
     drive.setBrake((braking?13200:!gas&&speed<.55?10500:0)*dt/4,i)

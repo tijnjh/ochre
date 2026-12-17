@@ -114,7 +114,9 @@ void main(){
    vec2 field=pos.xz-vec2(2.,.55)*exposureState.x;
    float band=smoothstep(.45,.88,drift(field*vec2(.061,.19))+.17*drift(field*.54));
    float mass=exp(-gap*.36)*band*t*reach*.0016;
-   dust+=mass;
+   // Saltating grains travel in narrow streaks just above the surface.
+   float sheet=drift(vec2(field.x*.19,field.y*.87-field.x*.24));
+   dust+=mass*(1.+5.2*exp(-gap*4.8)*smoothstep(.38,.76,sheet));
    if(exposureState.z<.99){
     vec3 local=(bodyInverse*vec4(pos,1.)).xyz;
     float forward=-local.z-2.55;

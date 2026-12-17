@@ -37,7 +37,7 @@ export function chassisEvents(play){
   // Accumulate flex rather than triggering at fixed intervals.
   travel+=moving*(Math.min(strain,.024)+Math.min(compression,2)*dt*.42)
   if(groan<=0&&travel>.083){
-   play('creak',.22+.78*clamp(strain*42+compression*.22),side*.4)
+   play('creak',.22+.78*clamp(strain*42+compression*.22),side*.4,0,compression)
    travel=0;groan=.46+Math.random()*.46
   }
  }
@@ -90,11 +90,11 @@ export function chassisAudio(ctx,master){
    return buf
   })
  }
- return chassisEvents((kind,force,side,delay=0)=>{
+ return chassisEvents((kind,force,side,delay=0,compression=0)=>{
   if(ctx.state!=='running')return
   const source=ctx.createBufferSource(),gain=ctx.createGain(),pan=ctx.createStereoPanner()
   source.buffer=bank[kind][Math.floor(Math.random()*4)]
-  source.playbackRate.value=1.09-.18*force+.12*(Math.random()-.5)
+  source.playbackRate.value=1.09+.15*clamp(compression)-.18*force+.12*(Math.random()-.5)
   gain.gain.value=levels[kind]*force
   pan.pan.value=side
   source.connect(gain).connect(pan).connect(master)

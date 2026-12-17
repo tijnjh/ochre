@@ -84,7 +84,7 @@ function rock(seed){
  }
  g.computeVertexNormals();return g
 }
-export function desertFlora(scene,height,n,biome,shoulder){
+export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
  const drainage=catchment(height)
  const path={value:null},trackOrigin={value:null},span={value:0},vehicle={value:new T.Vector4()},wind={value:0},dummy=new T.Object3D(),color=new T.Color(),groups=[]
  const foliage=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.93,vertexColors:true})
@@ -102,7 +102,7 @@ export function desertFlora(scene,height,n,biome,shoulder){
   transformed.y*=1.-bend*.89;
   transformed.x+=.28*bend*max(0.,position.y);
   float phase=instanceMatrix[3].x*.47+instanceMatrix[3].z*.22-windTime*1.6;
-  transformed.x+=max(0.,position.y)*(.034*sin(phase)+.014*sin(phase*2.86));
+  transformed.x+=max(0.,position.y)*((.041+.025*sin(phase*.23))*sin(phase)+.014*sin(phase*2.86));
   `)
  }
  const stone=new T.MeshStandardMaterial({roughness:1,flatShading:true})
@@ -134,7 +134,7 @@ export function desertFlora(scene,height,n,biome,shoulder){
     // pockets and banks instead of appearing as dots across open dunes.
     const dune=1-T.MathUtils.smoothstep(Math.abs(b-1),.18,.88)
     const pocket=T.MathUtils.smoothstep(density,.32,.76)
-    const stoneCover=(verge<6.4?1.12:.062+1.06*pocket)*(1-.91*dune)
+    const stoneCover=1.35*channel(x,z)+(verge<6.4?1.12:.062+1.06*pocket)*(1-.91*dune)
     const cover=rocky?stoneCover:suitability(kind,b,drainage.sample(x,z),density)
     if(hash(2)>=prob*cover)continue
     const m=meshes[floor(hash(3)*variants)]
@@ -145,7 +145,7 @@ export function desertFlora(scene,height,n,biome,shoulder){
      const grade=Math.hypot(height(x+1,z)-y,height(x,z+1)-y)
      if(grade>.64)continue
     }
-    dummy.position.set(x,y-size*(rocky?.285:.016),z)
+    dummy.position.set(x,y-size*(rocky?.21+.31*hash(11):.016),z)
     dummy.rotation.set(rocky?hash(6)*.5:.02,TAU*hash(5),rocky?.26*hash(7):.11*hash(6))
     dummy.scale.set(size,size*(.78+hash(8)*.49),size)
     dummy.updateMatrix()

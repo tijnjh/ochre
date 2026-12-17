@@ -66,7 +66,7 @@ export function finish(renderer,sky,tiles,light,ambient,uni,iron,height){
      vec3 axis=normalize(vec3(dot(modelMatrix[0].xyz,contactPlane.xyz),dot(modelMatrix[1].xyz,contactPlane.xyz),dot(modelMatrix[2].xyz,contactPlane.xyz)));
      float bite=max(0.,-.465-dot(position,axis))*contactPlane.w;
      transformed+=axis*bite;
-     transformed.x*=1.+bite*1.12;
+     transformed.x*=1.+bite*1.43;
     `:''}`)
    shader.fragmentShader=vary+`
     uniform samplerCube envLocal;
@@ -137,7 +137,7 @@ export function finish(renderer,sky,tiles,light,ambient,uni,iron,height){
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.005,.009,.011),glazing);
     powder*=(.55+wheelZone*1.46)*(1.-.97*glazing);
     float dustRim=(1.-smoothstep(.015,.083,border))*glazing;
-    powder+=dustRim*(.06+.21*flakes)+tail*(.04+.085*runoff)*grit;
+    powder+=dustRim*(.06+.21*flakes+.24*grime)+grime*(.18*seam+.11*tail)*grit+tail*(.04+.085*runoff)*grit;
     // The seams collect a fine veil of dust. Filter the rear heater
     // filaments out once the camera is too far to resolve their spacing.
     veil=glazing*(dustRim*(.07+.21*flakes)+.035*grime*grit);
@@ -148,8 +148,14 @@ export function finish(renderer,sky,tiles,light,ambient,uni,iron,height){
     diffuseColor.rgb*=1.-.83*seam;
     diffuseColor.rgb+=vec3(.155,.126,.097)*scrape;
     `:rubber?`
+     float checking=1.-smoothstep(.008,.035,abs(grain-.23)+.032*flakes);
+     diffuseColor.rgb*=1.-.36*checking;
      powder=(.16+.44*grime)*grit*(1.15-.62*ao);
-    `:glass?'powder*=.19;':''}
+    `:glass?'powder*=.19;':`
+     float oxide=metalness*smoothstep(.21,.41,flakes+.14*(1.-ao))*(1.-.48*ao);
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.18,.069,.027),oxide*.56);
+     powder+=oxide*.12;
+    `}
     diffuseColor.rgb=mix(diffuseColor.rgb,earth*vec3(.68,.6,.51),min(.75,powder));
     diffuseColor.rgb*=ao*(.9+.2*grain);
    `).replace('#include <roughnessmap_fragment>',`

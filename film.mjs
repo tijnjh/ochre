@@ -7,7 +7,7 @@ varying vec2 st;
 uniform sampler2D hdr,depthMap,beauty;
 uniform vec2 size;
 uniform mat4 previousScene,previousCar;
-uniform float shutter,frameSeed,airTime,heat,dayGrade;
+uniform float focusError,shutter,frameSeed,airTime,heat,dayGrade;
 uniform vec2 planes;
 uniform vec3 exhaustA,exhaustB;
 uniform vec3 verticalRay;
@@ -89,6 +89,11 @@ void main(){
    color/=total;
   }
   // Opposite red and blue shifts grow gradually toward the frame corners.
+  // Temporary defocus as the lens catches up to a change in subject distance.
+  if(focusError>.03){
+   vec2 blur=vec2(1.35*focusError)/size;
+   color=mix(color,.25*(exposed(uv+blur)+exposed(uv-blur)+exposed(uv+vec2(blur.x,-blur.y))+exposed(uv+vec2(-blur.x,blur.y))),.48*focusError);
+  }
   vec2 fringe=d*edge*clamp(size.y/760.,.9,2.)*1.04/size;
   vec3 outside=exposed(uv+fringe),inside=exposed(uv-fringe);
   color.rb+=.53*(vec2(outside.r,inside.b)-exposed(uv).rb);
@@ -118,10 +123,10 @@ export function createFilm(renderer,camera,full,size){
  const uniforms={exhaustA:{value:new T.Vector3()},exhaustB:{value:new T.Vector3()},hdr:{value:target.texture},depthMap:{value:full.depthTexture},beauty:{value:full.texture},
   size:{value:size},previousScene:{value:sceneMatrix},previousCar:{value:carMatrix},
   airTime:{value:0},dayGrade:{value:0},heat:{value:0},planes:{value:new T.Vector2(camera.near,camera.far)},verticalRay:{value:new T.Vector3()},
-  shutter:{value:0},frameSeed:{value:0},cinema:{value:true}}
+  focusError:{value:0},shutter:{value:0},frameSeed:{value:0},cinema:{value:true}}
  const pass=new FullScreenQuad(new T.ShaderMaterial({uniforms,fragmentShader:shader,depthTest:false,depthWrite:false,
   vertexShader:'varying vec2 st; void main(){st=uv; gl_Position=vec4(position.xy,0.,1.);}'}))
- let last=-1
+ let last=-1,focus=0,velocity=0
  return {
   toggle(){uniforms.cinema.value=!uniforms.cinema.value},
   reset(){last=-1},
@@ -141,6 +146,14 @@ export function createFilm(renderer,camera,full,size){
    target.setSize(size.x,size.y)
    renderer.setRenderTarget(target);combine.render(renderer)
    const dt=time-last
+   const targetFocus=1/Math.max(1,camera.position.distanceTo(car.position))
+   if(last<0||dt>.12){focus=targetFocus;velocity=0}
+   if(dt>0){
+    const decay=Math.exp(-9*dt),error=focus-targetFocus
+    focus=targetFocus+(error+(velocity+9*error)*dt)*decay
+    velocity=(velocity-9*(velocity+9*error)*dt)*decay
+   }
+   uniforms.focusError.value=Math.min(1,Math.abs(focus-targetFocus)*42)
    uniforms.shutter.value=last<0||dt<=0||dt>.12?0:Math.min(.9,.011/dt)
    uniforms.frameSeed.value=Math.floor(time*24)%1024
    inverse.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse)
