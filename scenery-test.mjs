@@ -7,20 +7,20 @@ import {vehicle} from './suspension.mjs'
 const source=fs.readFileSync(new URL('./main.js',import.meta.url),'utf8')
 const {route,shoulder,h,n}=new Function(source.slice(source.indexOf('const {sin,cos'),source.indexOf('function texture'))+';return {route,shoulder,h,n}')()
 const scene=new T.Scene(),vapor=new T.Texture(),iron=new T.MeshStandardMaterial()
-const update=ruins(scene,h,route,n,iron,vapor,vapor)
-let plume=false
+const update=ruins(scene,h,route,n,vapor)
 for(let j=-5;j<=6;j++){
  const z=j*340-110,x=route(z,0)
  assert(Math.abs(shoulder(x,z))<.001)
- update(x,z,10,1)
+ update(x,z)
  for(const mesh of scene.children){
   if(mesh.isInstancedMesh){
    assert(mesh.count<mesh.instanceMatrix.count)
    assert(mesh.instanceMatrix.array.subarray(0,mesh.count*16).every(Number.isFinite))
-  }else if(mesh.visible)plume=true
+  }
+  assert.equal(mesh.name,"Talus")
  }
 }
-assert(plume)
+assert.equal(scene.children.length,3)
 const packed=vehicle(()=>0,0,()=>.8)
 packed.advance(.1,1,0)
 packed.advance(.1,1,0)
@@ -39,13 +39,13 @@ assert(sprayFans.every(o=>!o.visible))
 body.v=0
 for(let i=0;i<360;i++)tick()
 assert(dust.every(o=>!o.visible))
-console.log('Route placement, streamed landmarks, smoke and dust passed')
+console.log('Route placement, streamed rocks and dust passed')
 // A shallow apron ending in a steep cliff. All fragments must sit in
 // the apron and penetrate the surface, even on the opposite hillside.
 for(const sign of [-1,1]){
  const slope=x=>sign*x*.24+Math.max(0,sign*x-80)*1.6
  const area=new T.Scene()
- ruins(area,slope,()=>0,n,iron,vapor,vapor)(0,0,0,1)
+ ruins(area,slope,()=>0,n,vapor)(0,0)
  let total=0
  const matrix=new T.Matrix4(),point=new T.Vector3()
  for(const mesh of area.children.filter(o=>o.name==='Talus')){

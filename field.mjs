@@ -31,7 +31,7 @@ export async function field(scene,height,route,shoulder,hash,iron){
  const dummy=new T.Object3D()
  const grit=new T.InstancedMesh(new T.IcosahedronGeometry(1),new T.MeshStandardMaterial({roughness:1}),1300)
  grit.receiveShadow=true;scene.add(grit)
- const timber=new T.MeshStandardMaterial({color:0x634331}),cloth=new T.MeshStandardMaterial({color:0x897457,side:T.DoubleSide})
+ const timber=new T.MeshStandardMaterial({color:0x634331})
  const camp=new T.Group()
  function item(g,m,x,y,z){
   const o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;camp.add(o);return o
@@ -47,8 +47,6 @@ export async function field(scene,height,route,shoulder,hash,iron){
    hoop.rotation.x=Math.PI/2;hoop.position.y=y;barrel.add(hoop)
   }
  }
- for(const sign of [-1,1])item(new T.PlaneGeometry(1.86,2.7),cloth,sign*.59,.66,0).rotation.set(-Math.PI/2,sign*.86,0)
- for(let i=0;i<16;i++)item(new T.BoxGeometry(.12,.08,.28),i%2?iron:timber,hash(i,8)*6,.05,-hash(i,3)*3).rotation.y=i
  scene.add(camp)
  const birds=[],wing=new T.ConeGeometry(.15,1.3,3),dark=new T.MeshBasicMaterial({color:0x302c25})
  for(let i=0;i<6;i++){
@@ -93,6 +91,7 @@ export async function field(scene,height,route,shoulder,hash,iron){
     for(const m of parts){m.count=count;m.instanceMatrix.needsUpdate=true;m.computeBoundingSphere()}
    })
    const j=Math.round((z+65)/390),w=j*390-65,u=route(w,Math.round(x/470))+11
+   camp.visible=hash(Math.round(x/470)+73,j)>.64
    camp.position.set(u,height(u,w),w)
    for(const o of camp.children){
     o.userData.base??=o.position.y

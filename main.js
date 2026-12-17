@@ -375,8 +375,6 @@ for(let i of [-1,1]){
  beam.position.set(i*.74,.86,-2.7);beam.target.position.set(i*2,-.8,-19);car.add(beam,beam.target)
 }
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
-import geometry from './desert.glb'
-const Wind=new T.Group,Tank=new T.Group
 // Reflections follow the same sky and sunset uniforms as the landscape.
 for(const [mat,strength] of [[glass,.52],[steel,.27],[iron,.055]]){
  mat.onBeforeCompile=shader=>{
@@ -616,77 +614,6 @@ function markVehicle(root){
   o.material=motionMaterials.get(src)
  })
 }
-const built=new GLTFLoader().parseAsync(geometry.buffer,'').then(({scene})=>{
- scene.traverse(o=>{
- if(!o.isMesh||o.name.startsWith("Coupe"))return
- let [kind,finish]=o.name.split('_'),g=o.geometry,p=g.attributes.position,uv=[]
- for(let i=0;i<p.count;i++){
- let X=p.getX(i),Y=p.getY(i),Z=p.getZ(i)
- uv.push((X+Z)*.27,Y*.32)
- }
- g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
- let mat={oxide:iron,metal:steel,dark:black,zinc:new T.MeshStandardMaterial({color:0xbba582,metalness:.27})}[finish]
- mat.side=T.DoubleSide
- let mesh=part(g,mat,0,0,0,{Coupe:car,Wind,Tank}[kind]);mesh.name=o.name
- })
-})
-const landmarks=new T.Group;s.add(landmarks)
-function outposts(a,b){
- landmarks.clear()
- for(let j=b-1;j<=b+1;j++)for(let i=a-1;i<=a+1;i++){
- if(at(i+82,j+65)<.61)continue
- let w=j*504-64,u=route(w,i)+21
- for(let model of [Wind,Tank]){
- let o=model.clone()
- o.position.set(u,h(u,w),w);o.rotation.y=-.28+i*.54;landmarks.add(o)
- u+=17;w-=13
- }
- }
-}
-
-const wire=new T.LineBasicMaterial({color:0x29211b}),wood=new T.MeshStandardMaterial({color:0x674531,map:iron.map})
-let lineKey='',grid=new T.Group;s.add(grid)
-function lines(x,z){
- let a=Math.round((x+14)/470),b=Math.floor(z/42)
- if(lineKey===a+','+b)return
- lineKey=a+','+b;outposts(a,Math.round(z/504))
- grid.traverse(o=>{if(o.geometry)o.geometry.dispose()});grid.clear()
- // Adjacent spans share the same leaning crossarms and broken insulators.
- const lean=k=>(at(a+14,k+3)-.5)*.11
- const intact=k=>at(a+38,k+6)>.105
- let X
- for(let k=b-10;k<=b+10;k++){
- let Z=42*k-25;X=route(Z,a)-14;let nextX=route(Z+42,a)-14,Y=h(X,Z),next=h(nextX,Z+42),pole=new T.Group
- pole.position.set(X,Y-.18,Z);grid.add(pole)
- pole.rotation.z=lean(k)
- if(!intact(k)){
-  part(new T.CylinderGeometry(.13,.18,2.8,8),wood,0,1.35,0,pole)
-  const fallen=part(new T.CylinderGeometry(.1,.14,6.1,8),wood,0,0,0,pole)
-  const tip=new V(X-5.8,roadHeight(X-5.8,Z+1.6)+.12,Z+1.6)
-  pole.worldToLocal(tip)
-  fallen.position.copy(tip).multiplyScalar(.5)
-  fallen.quaternion.setFromUnitVectors(new V(0,1,0),tip.normalize())
-  continue
- }
- part(new T.CylinderGeometry(.104,.185,9,10),wood,0,4.35,0,pole)
- for(let j of [7.6,8.35])box(wood,0,j,0,4,.16,.19,.015,pole)
- for(let i of [-1,1]){
- box(steel,i*.64,7.04,0,.065,1.94,.07,.01,pole).rotation.z=-i*.82
- for(let j of [1,1.78]){
- let xx=i*j,yy=j==1?7.84:8.59
- part(new T.CylinderGeometry(.08,.095,.33,7),glass,xx,yy-.08,0,pole)
- if(!intact(k+1)||at(a+i*4,k+Math.round(j*7))<.035)continue
- const tip=(q,base,H)=>new V(base+xx*cos(lean(q))-yy*sin(lean(q)),H-.18+xx*sin(lean(q))+yy*cos(lean(q)),q*42-25)
- const start=tip(k,X,Y),end=tip(k+1,nextX,next),sag=4.2+3.1*at(k+5,a+i)
- const points=[]
- for(let l=0;l<=18;l++){
-  const u=l/18,p=start.clone().lerp(end,u)
-  p.y-=sag*u*(1-u)
-  points.push(p)
- }
- grid.add(new T.Line(new T.BufferGeometry().setFromPoints(points),wire))
- }}
- }}
 import {desertFlora} from './desert.mjs'
 const landscape=desertFlora(s,roadHeight,n,biome,shoulder,channel)
 let keys={},x=0,z=0,yaw=0,v=0,t=12,look=-.48,pitch=0,dist=0,audio,engine
@@ -926,7 +853,7 @@ function sampleGround(dt,x,z,sun){
  ambient.groundColor.lerp(bounced,alpha)
 }
 import {ruins} from './ruins.mjs'
-const district=ruins(s,roadHeight,route,n,iron,cliffColor,vapor,wrecks)
+const district=ruins(s,roadHeight,route,n,cliffColor,wrecks)
 const contactShade=grounding(s)
 function compaction(x,z){
  const b=biome(x,z),dune=sm(1-abs(b-1)*1.35)
@@ -1014,7 +941,7 @@ if(capsized>2.5){capsized=0;tracks.reset();chassis.reset(chassis.centerX,chassis
 if(now-lastSave>=500){checkpoint();lastSave=now}
 ;({x,z,yaw,v,travel:dist}=chassis)
 stream(x,z)
-landscape(x,z,simulationTime,tracks,chassis);lines(x,z)
+landscape(x,z,simulationTime,tracks,chassis)
 let y=chassis.y
 car.position.set(x,y+.014,z)
 car.quaternion.copy(chassis.quaternion)
@@ -1080,7 +1007,7 @@ const moon=uni.moon.value.set(-.22*cos(lunarAngle)-.57*max(0,sin(lunarAngle)),si
 sky.position.copy(c.position);uni.day.value=day
 uni.windOffset.value.set(simulationTime*.002,simulationTime*.00055)
 vortices(x,z,simulationTime*.001,day)
-district(x,z,simulationTime*.001,day)
+district(x,z)
 contactShade.update(x,z)
 const midday=sm((e-.56)/.44)
 uni.top.value.set('#02040c').lerp(new C('#6993ab'),day).lerp(new C('#62616a'),gold).lerp(new C('#357db8'),midday)
@@ -1103,7 +1030,7 @@ if(photo.active)photo.after()
 requestAnimationFrame(frame)
 }
 async function start(){
- const jobs=[sceneryReady,...materialsReady,built,rallyReady,coupeReady]
+ const jobs=[sceneryReady,...materialsReady,rallyReady,coupeReady]
  let loaded=0
  boot.stage('Loading models and textures',.22)
  await Promise.all(jobs.map(job=>job.then(()=>{
@@ -1115,7 +1042,6 @@ async function start(){
  await boot.paint()
  stream(chassis.x,chassis.z)
  landscape(chassis.x,chassis.z,0,tracks,chassis)
- lines(chassis.x,chassis.z)
  boot.stage('Preparing light and shadows',.9)
  await boot.paint()
  started=true
