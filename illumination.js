@@ -1,0 +1,163 @@
+import {createFilm} from './film.mjs'
+import {createOptics,lens} from './optics.mjs'
+import * as T from 'three'
+import {FullScreenQuad} from 'three/examples/jsm/postprocessing/Pass.js'
+
+// Integrate the visible part of the hemisphere in view space.
+// Each successively higher horizon contributes only its newly covered angle.
+const common=`
+varying vec2 st;
+uniform sampler2D beauty,depthMap;
+uniform vec2 size,halfSize;
+uniform mat4 invProjection;
+vec3 positionAt(vec2 uv) {
+ vec4 p=invProjection*vec4(uv*2.-1.,texture2D(depthMap,uv).r*2.-1.,1.);
+ return p.xyz/p.w;
+}
+vec3 surfaceNormal(vec2 uv,vec3 p){
+ vec2 d=1./size;
+ vec3 l=p-positionAt(uv-vec2(d.x,0.)),r=positionAt(uv+vec2(d.x,0.))-p;
+ vec3 b=p-positionAt(uv-vec2(0.,d.y)),t=positionAt(uv+vec2(0.,d.y))-p;
+ return normalize(cross(abs(l.z)<abs(r.z)?l:r,abs(b.z)<abs(t.z)?b:t));
+}
+`
+const trace=common+`
+void main(){
+ vec2 uv=(floor(st*size)+.5)/size;
+ vec3 p=positionAt(uv);
+ if(p.z < -95.){gl_FragColor=vec4(0.);return;}
+ vec3 normalView=surfaceNormal(uv,p);
+ float radius=min(.32,3.8/(-p.z*invProjection[1][1]))*size.y;
+ float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+ vec3 indirect=vec3(0.);
+ float occlusion=0.;
+ for(int i=0;i<8;i++){
+  float a=(float(i)+noise)*.78539816;
+  vec2 dir=vec2(cos(a),sin(a));
+  float horizon=.035;
+  for(int j=0;j<7;j++){
+   float t=(float(j)+.48+.38*noise)/7.;
+   vec2 offset=round(dir*(2.+radius*t*t));
+   vec2 q=uv+offset/size;
+   if(any(lessThanEqual(q,vec2(0.)))||any(greaterThanEqual(q,vec2(1.)))) break;
+   vec3 delta=positionAt(q)-p;
+   float d2=dot(delta,delta);
+   if(d2<.0004||d2>64.)continue;
+   float elevation=dot(normalView,delta)*inversesqrt(d2);
+   float exposed=max(0.,elevation-horizon);
+   if(exposed>0.){
+    float weight=exposed*(1.-smoothstep(1.,8.,sqrt(d2)));
+    occlusion+=weight/(1.+d2*.4);
+    vec3 incoming=min(texture2D(beauty,q).rgb,vec3(3.));
+    indirect+=incoming*weight;
+    horizon=elevation;
+   }
+  }
+ }
+ float fade=1.-smoothstep(42.,95.,-p.z);
+ gl_FragColor=vec4(indirect*.125,occlusion*.125)*fade;
+}`
+const resolve=common+lens+`
+uniform vec3 exposureState,solar;
+uniform mat4 eyeWorld,bodyInverse;
+uniform sampler2D groundGrid,meterValue;
+float drift(vec2 q){
+ return .5+.24*sin(q.x+.86*sin(q.y*1.6))+.26*sin(q.y+.72*cos(q.x*1.47));
+}
+uniform bool indirectOn;
+uniform sampler2D bounce;
+void main(){
+ vec3 base=texture2D(beauty,st).rgb;
+ vec3 p=positionAt(st);
+ if(indirectOn && p.z > -95.){
+  vec3 n=surfaceNormal(st,p);
+  vec4 sum=vec4(0.);
+  float total=0.;
+  for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+   vec2 q=(floor(st*halfSize)+.5+vec2(float(i),float(j)))/halfSize;
+   vec2 delta=(q-st)*halfSize;
+   vec3 v=positionAt((floor(q*size)+.5)/size)-p;
+   float edge=abs(dot(v,n))/max(.014,-p.z*.003);
+   float w=exp(-dot(delta,delta)*.62-edge*edge);
+   sum+=texture2D(bounce,q)*w;total+=w;
+  }
+  vec4 gi=sum/max(.001,total);
+  // Estimate diffuse reflectance from linear scene color, limiting bright emitters.
+  vec3 albedo=clamp(sqrt(max(base,vec3(0.)))*1.25,vec3(.09),vec3(.9));
+  base=base*(1.-min(.74,gi.a*1.12))+gi.rgb*albedo*1.65;
+ }
+ float distanceToEye=-p.z;
+ float blur=(smoothstep(19.,145.,distanceToEye)*1.48+1.6*(1.-smoothstep(1.,4.1,distanceToEye)))*min(1.7,size.y/800.);
+ if(distanceToEye>1500.)blur*=exposureState.z;
+ if(blur>.1){
+  vec3 accum=base;float totalBlur=1.;
+  for(int k=0;k<8;k++){
+   float angle=float(k)*2.39996;
+   vec2 q=st+vec2(cos(angle),sin(angle))*blur*sqrt(float(k+1)/8.)/size;
+   float weight=smoothstep(.15,.55,-positionAt(q).z/distanceToEye);
+   accum+=texture2D(beauty,q).rgb*weight;
+   totalBlur+=weight;
+  }
+  base=mix(base,accum/totalBlur,min(1.,blur));
+ }
+ // Integrate low drifting dust along the portion of the ray in front of geometry.
+ vec3 ray=mat3(eyeWorld)*normalize(p);
+ float reach=min(length(p),135.),sunlit=pow(max(0.,dot(ray,solar)),8.);
+ if(reach>3.&&ray.y<.45){
+  float dust=0.,headlight=0.;
+  float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  for(int i=0;i<9;i++){
+   float t=(float(i)+jitter)/9.;
+   vec3 pos=eyeWorld[3].xyz+ray*(reach*t*t);
+   float ground=textureLod(groundGrid,(pos.xz*.3+.5)/576.,0.).r;
+   float gap=max(0.,pos.y-ground);
+   vec2 field=pos.xz-vec2(2.,.55)*exposureState.x;
+   float band=smoothstep(.45,.88,drift(field*vec2(.061,.19))+.17*drift(field*.54));
+   float mass=exp(-gap*.36)*band*t*reach*.0016;
+   dust+=mass;
+   if(exposureState.z<.99){
+    vec3 local=(bodyInverse*vec4(pos,1.)).xyz;
+    float forward=-local.z-2.55;
+    float cone=length(vec2(abs(local.x)-.73,local.y-.86+.065*forward));
+    headlight+=t*reach*.023*step(0.,forward)*(1.-smoothstep(.05,.47,cone/max(.1,forward)))*exp(-abs(forward)*.092)*(.22+band);
+   }
+  }
+  vec3 scatter=vec3(1.,.77,.5)*(.012+exposureState.z*(.68+sunlit*1.45));
+  base=mix(base,scatter,1.-exp(-dust))+vec3(1.,.76,.46)*headlight*(1.-exposureState.z);
+ }
+ base+=optics(st,size,exposureState.z);
+ base*=texture2D(meterValue,vec2(.5)).r;
+ gl_FragColor=vec4(base,1.);
+ #include <colorspace_fragment>
+}`
+export function createGI(renderer,camera,heights){
+ let enabled=true
+ const supported=renderer.extensions.has('EXT_color_buffer_float')
+ const full=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1),samples:Math.min(2,renderer.capabilities.maxSamples)})
+ const half=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
+ const size=new T.Vector2(),halfSize=new T.Vector2()
+ const uniforms={solar:{value:new T.Vector3()},groundGrid:{value:heights},eyeWorld:{value:camera.matrixWorld},bodyInverse:{value:new T.Matrix4()},indirectOn:{value:true},exposureState:{value:new T.Vector3()},size:{value:size},halfSize:{value:halfSize},beauty:{value:full.texture},depthMap:{value:full.depthTexture},bounce:{value:half.texture},invProjection:{value:camera.projectionMatrixInverse}}
+ function pass(fragmentShader){
+  return new FullScreenQuad(new T.ShaderMaterial({uniforms,fragmentShader,depthTest:false,depthWrite:false,
+   vertexShader:'varying vec2 st; void main(){st=uv; gl_Position=vec4(position.xy,0.,1.);}'}))
+ }
+ const film=createFilm(renderer,camera,full,size)
+ const capture=createOptics(renderer,camera,full,uniforms)
+ const gather=pass(trace),combine=pass(resolve)
+ return {
+  film,
+  toggle(){enabled=!enabled},
+  render(scene,time,speed,day,sun,car){
+   uniforms.exposureState.value.set(time,speed,day);uniforms.indirectOn.value=enabled
+   if(!supported){renderer.render(scene,camera);return}
+   renderer.getDrawingBufferSize(size)
+   halfSize.copy(size).multiplyScalar(.5).ceil()
+   full.setSize(size.x,size.y);half.setSize(halfSize.x,halfSize.y)
+   renderer.setRenderTarget(full);renderer.render(scene,camera)
+   if(enabled){renderer.setRenderTarget(half);gather.render(renderer)}
+   uniforms.solar.value.copy(sun);uniforms.bodyInverse.value.copy(car.matrixWorld).invert()
+   capture(sun,day)
+   film.draw(combine,time,car,sun.y)
+  }
+ }
+}

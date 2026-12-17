@@ -1,0 +1,174 @@
+import {catchment,suitability} from './habitat.mjs'
+import * as T from 'three'
+const {cos,sin,PI,floor,max,min}=Math
+const TAU=2*PI,V=T.Vector3
+function randomAt(x,z,s){
+ let v=Math.imul(x,1597334677)^Math.imul(z,3812015801)^Math.imul(s,2798796415)
+ v=Math.imul(v^(v>>>16),0x7feb352d);v=Math.imul(v^(v>>>15),0x846ca68b)
+ return ((v^(v>>>16))>>>0)/4294967296
+}
+function plant(kind,seed){
+ let index=0
+ const rand=()=>randomAt(seed,index++,49)
+ const verts=[],colors=[]
+ function tri(a,b,c,color,shade=1){
+  const rgb=new T.Color(color)
+  for(const p of [a,b,c]){
+   verts.push(...p)
+   const tint=shade*(.38+.62*min(1,max(0,p.y)*2.7))
+   colors.push(rgb.r*tint,rgb.g*tint,rgb.b*tint)
+  }
+ }
+ function stem(a,b,r,s,color,sides=5){
+  const axis=b.clone().sub(a).normalize()
+  const u=new V().crossVectors(axis,new V(1,0,.1)).normalize(),v=new V().crossVectors(u,axis)
+  function dir(j){return u.clone().multiplyScalar(cos(j*TAU/sides)).addScaledVector(v,sin(j*TAU/sides))}
+  for(let j=0;j<sides;j++){
+   const k=dir(j),l=dir(j+1),A=a.clone().addScaledVector(k,r),B=a.clone().addScaledVector(l,r),C=b.clone().addScaledVector(k,s),D=b.clone().addScaledVector(l,s)
+   tri(A,B,C,color);tri(C,B,D,color)
+  }
+ }
+ function leaf(base,angle,rise,reach,width,color,bend){
+  const side=new V(-sin(angle),0,cos(angle)),out=new V(cos(angle),0,sin(angle))
+  const mid=base.clone().addScaledVector(out,reach*.38);mid.y+=rise*.63+bend
+  const tip=base.clone().addScaledVector(out,reach);tip.y+=rise
+  let a=mid.clone().addScaledVector(side,width),b=mid.clone().addScaledVector(side,-width)
+  mid.y+=width*.44
+  tri(base,a,mid,color);tri(base,mid,b,color,.74);tri(mid,a,tip,color,1.15);tri(mid,tip,b,color,.87)
+ }
+ if(kind==='grass'||kind==='yucca'){
+  const yucca=kind==='yucca'
+  for(let i=0;i<(yucca?53:38);i++){
+   const a=i*2.39996+rand()*.16,k=rand(),r=yucca?.065:k*.21
+   const color=yucca?(k>.78?0xb78a45:rand()<.5?0x7b863f:0x9ca665):(rand()<.55?0xd9ae63:0xb58748)
+   leaf(new V(r*cos(a),-.03,r*sin(a)),a,(1-k)*(yucca?.88:.38)+rand()*.15+.04,k*(yucca?.65:.27),yucca?.039:.013,color,k*.135)
+  }
+  if(yucca&&seed%2){
+   stem(new V(),new V(.06,1.45,.02),.019,.009,0x96632d)
+   for(let j=0;j<21;j++)leaf(new V(.05,1+j*.021,.02),j*2.4,.09,.08+rand()*.09,.021,0xe2c285,.03)
+  }
+ }else{
+  const bare=kind==='snag'
+  for(let i=0;i<(bare?5:12);i++){
+   const a=rand()*TAU,r=.19+rand()*.36
+   const start=new V(0,-.055,0),joint=new V(r*cos(a)*.5,.18+rand()*.19,r*sin(a)*.5)
+   const end=new V(r*cos(a),joint.y+.035+rand()*.25,r*sin(a))
+   if(!bare)for(let k=0;k<8;k++){
+    const th=k*2.4+a
+    leaf(joint.clone().lerp(end,rand()),th,rand()*.17,.08+rand()*.17,.045,k%2?0x92975a:0x70723b,.036)
+   }
+   stem(start,joint,bare?.052:.021,.015,0x755137)
+   stem(joint,end,.016,.006,0x92704a)
+   for(let j=0;j<3;j++){
+    const th=a+rand()*3-1.5
+    const tip=end.clone().add(new V(cos(th)*.16,rand()*.24,sin(th)*.16))
+    stem(end,tip,.008,.002,0xb39767,3)
+    if(!bare)for(let k=0;k<6;k++){
+     const origin=end.clone().lerp(tip,rand())
+     const c=rand()<.35?0xbdae65:rand()<.5?0x747c47:0x8d995d
+     leaf(origin,rand()*TAU,rand()*.135,.065+rand()*.108,.04,c,.014)
+    }
+   }
+  }
+ }
+ const g=new T.BufferGeometry()
+ g.setAttribute('position',new T.Float32BufferAttribute(verts,3));g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.computeVertexNormals()
+ return g
+}
+function rock(seed){
+ const g=new T.DodecahedronGeometry(1,seed===10?0:1),p=g.attributes.position
+ for(let i=0;i<p.count;i++){
+  const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+  let r=.89+.16*sin(4*x+seed)*cos(5*z+2*y)+.12*sin(7*y+3*z)
+  p.setXYZ(i,x*r+y*.14,y*r*.61,z*r*.76)
+ }
+ g.computeVertexNormals();return g
+}
+export function desertFlora(scene,height,n,biome,shoulder){
+ const drainage=catchment(height)
+ const path={value:null},trackOrigin={value:null},span={value:0},vehicle={value:new T.Vector4()},wind={value:0},dummy=new T.Object3D(),color=new T.Color(),groups=[]
+ const foliage=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.93,vertexColors:true})
+ foliage.onBeforeCompile=shader=>{
+  Object.assign(shader.uniforms,{windTime:wind,path,trackOrigin,span,vehicle})
+  shader.vertexShader='uniform float windTime,span;uniform sampler2D path;uniform vec2 trackOrigin;uniform vec4 vehicle;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+  #include <begin_vertex>
+  vec2 root=instanceMatrix[3].xz,uvMark=(root-trackOrigin)/span+.5;
+  float pressure=0.;
+  if(all(lessThan(abs(uvMark-.5),vec2(.495))))pressure=texture2D(path,uvMark).b;
+  vec2 delta=root-vehicle.xy;
+  vec2 local=mat2(cos(vehicle.z),sin(vehicle.z),-sin(vehicle.z),cos(vehicle.z))*delta;
+  float under=1.-smoothstep(.85,1.3,max(abs(local.x),abs(local.y)*.45));
+  float bend=max(smoothstep(.04,.44,pressure),under*vehicle.w);
+  transformed.y*=1.-bend*.89;
+  transformed.x+=.28*bend*max(0.,position.y);
+  float phase=instanceMatrix[3].x*.47+instanceMatrix[3].z*.22-windTime*1.6;
+  transformed.x+=max(0.,position.y)*(.034*sin(phase)+.014*sin(phase*2.86));
+  `)
+ }
+ const stone=new T.MeshStandardMaterial({roughness:1,flatShading:true})
+ function scatter(kind,spacing,radius,variants,scale,prob,seed){
+  const rocky=kind==='stone'
+  const capacity=Math.ceil((radius*2/spacing+3)**2/variants*.72)
+  const meshes=Array.from({length:variants},(_,i)=>{
+   const m=new T.InstancedMesh(rocky?rock(seed+i):plant(kind,seed+i),rocky?stone:foliage,capacity)
+   m.userData.footprint=rocky?1.57:kind==='grass'?.43:.83
+   m.userData.rock=rocky
+   m.frustumCulled=false;m.castShadow=spacing>1;m.receiveShadow=true;m.count=0;scene.add(m);return m
+  })
+  let lastX,lastZ
+  groups.push((px,pz)=>{
+   const step=max(2,radius*.075),cx=Math.round(px/step)*step,cz=Math.round(pz/step)*step
+   if(cx===lastX&&cz===lastZ)return
+   lastX=cx;lastZ=cz
+   for(const m of meshes)m.count=0
+   for(let i=floor((cx-radius)/spacing);i<=(cx+radius)/spacing;i++)for(let j=floor((cz-radius)/spacing);j<=(cz+radius)/spacing;j++){
+    const hash=k=>randomAt(i,j,seed*31+k)
+    const x=(i+hash(0))*spacing,z=(j+hash(1))*spacing
+    const dist=Math.hypot(x-cx,z-cz)
+    if(dist>radius)continue
+    const verge=Math.abs(shoulder(x,z))
+    if(verge<4.6&&(!rocky||spacing>1||hash(8)>.06))continue
+    const density=n(x/19+7,z/13)*.61+n(x/4,z/5)*.39
+    const b=biome(x,z)
+    // Mobile sand buries larger fragments. Exposed stones follow gravel
+    // pockets and banks instead of appearing as dots across open dunes.
+    const dune=1-T.MathUtils.smoothstep(Math.abs(b-1),.18,.88)
+    const pocket=T.MathUtils.smoothstep(density,.32,.76)
+    const stoneCover=(verge<6.4?1.12:.062+1.06*pocket)*(1-.91*dune)
+    const cover=rocky?stoneCover:suitability(kind,b,drainage.sample(x,z),density)
+    if(hash(2)>=prob*cover)continue
+    const m=meshes[floor(hash(3)*variants)]
+    if(m.count>=capacity)continue
+    const size=scale*(.44+hash(4)**2*1.04)*min(1,(radius-dist)/(radius*.24))
+    const y=height(x,z)
+    if(rocky&&spacing>1){
+     const grade=Math.hypot(height(x+1,z)-y,height(x,z+1)-y)
+     if(grade>.64)continue
+    }
+    dummy.position.set(x,y-size*(rocky?.285:.016),z)
+    dummy.rotation.set(rocky?hash(6)*.5:.02,TAU*hash(5),rocky?.26*hash(7):.11*hash(6))
+    dummy.scale.set(size,size*(.78+hash(8)*.49),size)
+    dummy.updateMatrix()
+    if(rocky)color.set(b>3.32?0x62524a:hash(9)<.33?0xc39772:0xaa7856).multiplyScalar(.73+hash(6)*.47)
+    else color.set(0xffffff).lerp(new T.Color(0xf3b670),hash(9)*.74).multiplyScalar(.67+hash(6)*.65)
+    m.setColorAt(m.count,color);m.setMatrixAt(m.count++,dummy.matrix)
+   }
+   for(const m of meshes){
+    m.instanceMatrix.needsUpdate=true
+    if(m.instanceColor)m.instanceColor.needsUpdate=true
+   }
+  })
+ }
+ scatter('stone',.53,30,1,.082,.64,10)
+ scatter('stone',2.45,99,3,.32,.49,20)
+ scatter('stone',10,195,3,.78,.32,30)
+ scatter('grass',1.45,64,3,.86,.54,40)
+ scatter('yucca',6.3,101,2,1.14,.39,61)
+ scatter('sage',4.6,90,3,1.04,.34,70)
+ scatter('snag',11,118,2,1.74,.4,82)
+ return (x,z,now,tracks,body)=>{
+  drainage.prune(x,z)
+  path.value=tracks.texture;trackOrigin.value=tracks.center;span.value=tracks.span
+  vehicle.value.set(x,z,body.yaw,Math.max(0,1-Math.max(0,body.y-height(x,z))*1.6))
+  wind.value=now*.001;for(const refresh of groups)refresh(x,z)}
+}

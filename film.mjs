@@ -1,0 +1,154 @@
+import * as T from 'three'
+import {FullScreenQuad} from 'three/examples/jsm/postprocessing/Pass.js'
+
+// Apply lens effects after lighting and bloom, before drawing the HTML instruments.
+const shader=`
+varying vec2 st;
+uniform sampler2D hdr,depthMap,beauty;
+uniform vec2 size;
+uniform mat4 previousScene,previousCar;
+uniform float shutter,frameSeed,airTime,heat,dayGrade;
+uniform vec2 planes;
+uniform vec3 exhaustA,exhaustB;
+uniform vec3 verticalRay;
+uniform bool cinema;
+float noise(vec2 p){
+ vec3 q=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
+ q+=dot(q,q.yzx+33.33);
+ return fract((q.x+q.y)*q.z);
+}
+float airNoise(vec2 p){
+ vec2 i=floor(p),f=fract(p);
+ f=f*f*(3.-2.*f);
+ return mix(mix(noise(i),noise(i+vec2(1.,0.)),f.x),
+            mix(noise(i+vec2(0.,1.)),noise(i+1.),f.x),f.y);
+}
+float distanceAt(vec2 uv){
+ float depth=texture2D(depthMap,uv).r;
+ return planes.x*planes.y/mix(planes.y,planes.x,depth);
+}
+vec3 exposed(vec2 uv){
+ vec3 c=texture2D(hdr,uv).rgb;
+ // Compress highlights together, then ease the brightest speculars to white.
+ float peak=max(max(c.r,c.g),c.b);
+ float over=max(0.,peak-.58);
+ float mapped=min(peak,.58)+.42*over/(over+.42);
+ vec3 toned=c*(mapped/max(peak,.00001));
+ return mix(toned,vec3(mapped),smoothstep(.77,3.8,peak)*.94);
+}
+void main(){
+ vec2 d=st-.5;
+ float edge=dot(d,d)*2.;
+ vec2 uv=cinema?st-d*(.014*edge):st;
+ // Rising hot air refracts distant scenery most strongly along low sightlines.
+ float range=distanceAt(uv);
+ // Shimmer only behind visible exhaust tips, never through the body.
+ for(int i=0;i<2;i++){
+  vec3 nozzle=i==0?exhaustA:exhaustB;
+  vec2 offset=(uv-nozzle.xy)*vec2(size.x/size.y,1.);
+  offset.y-=.012;
+  if(range>nozzle.z-.12&&nozzle.z>0.&&dot(offset,offset)<.008){
+   float turbulence=airNoise(uv*vec2(131.,104.)-vec2(0.,airTime*4.8))-.5;
+   uv.x+=turbulence*.004*exp(-dot(offset,offset)*1120.);
+  }
+ }
+ float elevation=dot(verticalRay,vec3(uv*2.-1.,1.));
+ float shimmer=heat*smoothstep(32.,126.,range)*(1.-smoothstep(.05,.34,elevation));
+ if(shimmer>.001){
+  vec2 p=uv*vec2(size.x/size.y,1.);
+  float a=airNoise(p*vec2(24.,63.)+vec2(airTime*.43,-airTime*2.7))-.5;
+  float b=airNoise(p*vec2(51.,122.)+vec2(-airTime*.81,-airTime*4.4)+a*.63)-.5;
+  vec2 offset=vec2(.0016*b,.0048*a+.0025*b)*shimmer;
+  offset.x*=size.y/size.x;
+  // Do not pull foreground silhouettes into the refracted background.
+  uv+=offset*smoothstep(24.,45.,distanceAt(uv+offset));
+ }
+ vec3 color=cinema?exposed(uv):texture2D(hdr,uv).rgb;
+ if(cinema){
+  float depth=texture2D(depthMap,uv).r;
+  vec4 clip=vec4(uv*2.-1.,depth*2.-1.,1.);
+  // The rally meshes mark their pixels in the opaque buffer's spare alpha channel.
+  float car=1.-step(.55,texture2D(beauty,uv).a);
+  vec4 old=mix(previousScene*clip,previousCar*clip,car);
+  vec2 velocity=(uv-(old.xy/max(.001,old.w)*.5+.5))*shutter;
+  float pixels=length(velocity*size);
+  velocity*=1.+edge*.32;
+  velocity*=min(1.,min(23.,size.y*.022)/max(.001,pixels));
+  if(pixels>.65&&old.w>.001){
+   float total=1.;
+   float jitter=noise(gl_FragCoord.xy)-.5;
+   for(int i=0;i<10;i++){
+    float t=(float(i)-4.5+jitter)*.1;
+    vec2 sampleUV=uv+velocity*t;
+    float sampleDepth=texture2D(depthMap,sampleUV).r;
+    float diff=abs(sampleDepth-depth)/max(.00003,1.-depth);
+    float weight=(1.-smoothstep(.07,.38,diff))*(1.-abs(t)*.65);
+    color+=exposed(sampleUV)*weight;
+    total+=weight;
+   }
+   color/=total;
+  }
+  // Opposite red and blue shifts grow gradually toward the frame corners.
+  vec2 fringe=d*edge*clamp(size.y/760.,.9,2.)*1.04/size;
+  vec3 outside=exposed(uv+fringe),inside=exposed(uv-fringe);
+  color.rb+=.53*(vec2(outside.r,inside.b)-exposed(uv).rb);
+  color=mix(color,.5*(inside+outside),.21*smoothstep(.22,.88,edge));
+  // Muted mineral colours with warm highlights and a cooler shadow toe.
+  float grey=dot(color,vec3(.2126,.7152,.0722));
+  vec3 printColor=mix(vec3(grey),color,.78);
+  printColor*=mix(vec3(.86,.95,1.04),vec3(1.045,1.01,.94),smoothstep(.025,.43,grey));
+  color=mix(color,printColor,dayGrade);
+  color=max(vec3(0.),color)*(1.-.15*smoothstep(.22,1.,edge));
+ }
+ gl_FragColor=vec4(color,1.);
+ #include <colorspace_fragment>
+ if(cinema){
+  vec2 p=gl_FragCoord.xy+vec2(frameSeed*19.,frameSeed*47.);
+  float grain=noise(p)+noise(p.yx+71.9)-1.;
+  float luma=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));
+  float response=.004+.014*sqrt(clamp(4.*luma*(1.-luma),0.,1.));
+  gl_FragColor.rgb=clamp(gl_FragColor.rgb+grain*response,0.,1.);
+ }
+}`
+export function createFilm(renderer,camera,full,size){
+ const target=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false})
+ const previous=new T.Matrix4(),oldBody=new T.Matrix4(),inverse=new T.Matrix4()
+ const sceneMatrix=new T.Matrix4(),carMatrix=new T.Matrix4()
+ const nozzle=new T.Vector3()
+ const uniforms={exhaustA:{value:new T.Vector3()},exhaustB:{value:new T.Vector3()},hdr:{value:target.texture},depthMap:{value:full.depthTexture},beauty:{value:full.texture},
+  size:{value:size},previousScene:{value:sceneMatrix},previousCar:{value:carMatrix},
+  airTime:{value:0},dayGrade:{value:0},heat:{value:0},planes:{value:new T.Vector2(camera.near,camera.far)},verticalRay:{value:new T.Vector3()},
+  shutter:{value:0},frameSeed:{value:0},cinema:{value:true}}
+ const pass=new FullScreenQuad(new T.ShaderMaterial({uniforms,fragmentShader:shader,depthTest:false,depthWrite:false,
+  vertexShader:'varying vec2 st; void main(){st=uv; gl_Position=vec4(position.xy,0.,1.);}'}))
+ let last=-1
+ return {
+  toggle(){uniforms.cinema.value=!uniforms.cinema.value},
+  reset(){last=-1},
+  draw(combine,time,car,sunHeight){
+   for(const sign of [-1,1]){
+    nozzle.set(sign*.71,.51,3.04).applyMatrix4(car.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
+    const depth=-nozzle.z
+    nozzle.applyMatrix4(camera.projectionMatrix)
+    uniforms[sign<0?'exhaustA':'exhaustB'].value.set(.5+.5*nozzle.x,.5+.5*nozzle.y,depth)
+   }
+   const view=camera.matrixWorld.elements,proj=camera.projectionMatrix.elements
+   uniforms.verticalRay.value.set(view[1]/proj[0],view[5]/proj[5],-view[9])
+   uniforms.airTime.value=time
+   uniforms.dayGrade.value=T.MathUtils.smoothstep(sunHeight,-.14,.08)
+   uniforms.heat.value=T.MathUtils.smoothstep(sunHeight,-.085,.06)*(.48+.69*Math.max(0,sunHeight))
+   if(target.width!==size.x||target.height!==size.y)last=-1
+   target.setSize(size.x,size.y)
+   renderer.setRenderTarget(target);combine.render(renderer)
+   const dt=time-last
+   uniforms.shutter.value=last<0||dt<=0||dt>.12?0:Math.min(.9,.011/dt)
+   uniforms.frameSeed.value=Math.floor(time*24)%1024
+   inverse.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse)
+   sceneMatrix.multiplyMatrices(previous,inverse)
+   carMatrix.copy(car.matrixWorld).invert().multiply(inverse).premultiply(oldBody).premultiply(previous)
+   previous.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+   oldBody.copy(car.matrixWorld);last=time
+   renderer.setRenderTarget(null);pass.render(renderer)
+  }
+ }
+}

@@ -1,0 +1,17 @@
+{
+  "dependencies": {
+    "cannon-es": "^0.20.0",
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "three-mesh-bvh": "^0.10.1"
+  },
+  "name": "ochre",
+  "scripts": {
+    "test": "for file in *-test.mjs; do node \"$file\" || exit 1; done",
+    "build": "sh build.sh",
+    "build:site": "node build-site.mjs"
+  },
+  "private": true
+}
