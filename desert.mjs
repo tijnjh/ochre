@@ -30,18 +30,30 @@ function plant(kind,seed){
  }
  function leaf(base,angle,rise,reach,width,color,bend){
   const side=new V(-sin(angle),0,cos(angle)),out=new V(cos(angle),0,sin(angle))
+  const shrub=kind!=='grass'&&kind!=='yucca'
+  if(shrub){width*=.42+.41*rand();reach*=.64+.47*rand()}
   const mid=base.clone().addScaledVector(out,reach*.38);mid.y+=rise*.63+bend
   const tip=base.clone().addScaledVector(out,reach);tip.y+=rise
   let a=mid.clone().addScaledVector(side,width),b=mid.clone().addScaledVector(side,-width)
   mid.y+=width*.44
-  tri(base,a,mid,color);tri(base,mid,b,color,.74);tri(mid,a,tip,color,1.15);tri(mid,tip,b,color,.87)
+  tri(base,a,mid,color);tri(base,mid,b,color,.74);if(shrub){
+   const curve=mid.clone().lerp(tip,.63)
+   curve.y+=bend*.52
+   const left=curve.clone().addScaledVector(side,width*.53)
+   const right=curve.clone().addScaledVector(side,-width*.53)
+   tip.y-=bend*.38
+   tri(a,left,mid,color);tri(mid,right,b,color,.82)
+   tri(mid,left,tip,color,1.08);tri(mid,tip,right,color,.86)
+  }else{
+   tri(mid,a,tip,color,1.15);tri(mid,tip,b,color,.87)
+  }
  }
  if(kind==='grass'||kind==='yucca'){
   const yucca=kind==='yucca'
   for(let i=0;i<(yucca?53:38);i++){
    const a=i*2.39996+rand()*.16,k=rand(),r=yucca?.065:k*.21
    const color=yucca?(k>.78?0xb78a45:rand()<.5?0x7b863f:0x9ca665):(rand()<.55?0xd9ae63:0xb58748)
-   leaf(new V(r*cos(a),-.03,r*sin(a)),a,(1-k)*(yucca?.88:.38)+rand()*.15+.04,k*(yucca?.65:.27),yucca?.039:.013,color,k*.135)
+   leaf(new V(r*cos(a),-.03,r*sin(a)),a,(1-k)*(yucca?.88:.38)+rand()*.15+.04,k*(yucca?.65:.18+.29*rand()),yucca?.039:.005+.005*rand(),color,k*.135)
   }
   if(yucca&&seed%2){
    stem(new V(),new V(.06,1.45,.02),.019,.009,0x96632d)
@@ -94,7 +106,7 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
   #if NUM_DIR_LIGHTS > 0
    float forwardLight=max(0.,dot(-normalize(vViewPosition),directionalLights[0].direction));
-   outgoingLight+=diffuseColor.rgb*directionalLights[0].color*vec3(.31,.23,.11)*pow(forwardLight,6.);
+   outgoingLight+=diffuseColor.rgb*directionalLights[0].color*vec3(.16,.15,.095)*pow(forwardLight,5.);
   #endif
   #include <opaque_fragment>
   `)
@@ -152,18 +164,19 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
     const basalt=T.MathUtils.smoothstep(b,2.85,3.65)
     const pan=1-T.MathUtils.smoothstep(b,.18,.52)
     const cover=rocky?stoneCover*(1+.65*basalt)*(1-.96*pan):suitability(kind,b,drainage.sample(x,z),density)
-    if(hash(2)>=prob*cover)continue
+    const colony=rocky?1:(.14+1.15*pocket)*(1-.9*dune)
+    if(hash(2)>=prob*cover*colony)continue
     const m=meshes[floor(hash(3)*variants)]
     if(m.count>=capacity)continue
     const size=scale*(rocky&&spacing>1?1+.42*basalt:1)*(.44+hash(4)**2*1.04)*min(1,(radius-dist)/(radius*.24))
     const y=height(x,z)
-    if(rocky&&spacing>1){
+    if(spacing>1){
      const grade=Math.hypot(height(x+1,z)-y,height(x,z+1)-y)
-     if(grade>.64)continue
+     if(grade>(rocky?.56:.4))continue
     }
-    dummy.position.set(x,y-size*(rocky?.21+.31*hash(11):.016),z)
-    dummy.rotation.set(rocky?hash(6)*.5:.02,TAU*hash(5),rocky?.26*hash(7):.11*hash(6))
-    dummy.scale.set(size,size*(.78+hash(8)*.49),size)
+    dummy.position.set(x,y-size*(rocky?.26+.29*hash(11):.029),z)
+    dummy.rotation.set(rocky?hash(6)*.5:.02,TAU*hash(5),rocky?.26*hash(7):.35*(hash(6)-.42))
+    dummy.scale.set(size,size*(.68+hash(8)*.68),size)
     dummy.updateMatrix()
     if(rocky)color.set(hash(9)<.33?0xb38a69:0x805b43).lerp(lava,basalt).multiplyScalar(.73+hash(6)*.47)
     else color.set(0xffffff).lerp(new T.Color(0xf3b670),hash(9)*.74).multiplyScalar(.67+hash(6)*.65)

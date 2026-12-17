@@ -1,17 +1,12 @@
 import assert from 'node:assert/strict'
-import {drivetrain,weather} from './dynamics.mjs'
+import {drivetrain,weather,clearSky,weatherAt} from './dynamics.mjs'
 import {vehicle} from './suspension.mjs'
 
 const engine=drivetrain()
 engine.step(1/120,25,1)
 assert(engine.gear===1&&engine.rpm>780&&engine.rpm<1500)
-engine.damage=1
-let miss=false
-for(let i=0;i<120*140;i++){
- engine.step(1/120,16,1)
- miss||=engine.miss>0
-}
-assert(miss&&engine.temperature>112)
+for(let i=0;i<120*140;i++)assert(engine.step(1/120,16,1)>0)
+assert(engine.temperature>36)
 const hot=engine.temperature
 for(let i=0;i<120*60;i++)engine.step(1/120,0,0)
 assert(engine.temperature<hot)
@@ -22,12 +17,12 @@ for(const height of [0,7]){
  const motor=drivetrain()
  const car=vehicle((x,z)=>Math.max(0,Math.min(height,(-z-45)*.34,(z+73)*.34)),0,()=>0,()=>0,motor)
  for(let i=0;i<1200;i++)car.advance(1/120,1,0)
- assert.equal(motor.damage>0,height>0)
- assert.equal(car.tires.some(t=>t.pressure<1),height>0)
- assert(car.tires.some(t=>t.pressure===1))
+ assert(car.tires.every(t=>t.touch))
+ assert.equal(motor.damage,undefined)
+ assert(car.tires.every(t=>t.leak===undefined))
  assert(car.v>15)
 }
-console.log('Drivetrain, landing damage, tire leaks and weather passed')
+console.log('Drivetrain, landings and weather passed')
 import {windAt} from './wind.mjs'
 const breeze=windAt(12,30,18,0)
 assert(breeze.equals(windAt(12,30,18,0)))
@@ -40,3 +35,15 @@ assert.equal(localStorm(bank[0]+400,bank[1],bank),0)
 assert(localStorm(bank[0]+300,bank[1],bank)>0)
 assert.equal(stormCenter(0,0,171)[0]-bank[0],7)
 assert.equal(localStorm(0,0,stormCenter(0,0,0)),0)
+
+assert.equal(clearSky(0,0,0,weather(0,0,0)),1)
+assert.equal(clearSky(0,0,100,0),0)
+assert.equal(clearSky(0,0,0,1),0)
+assert.equal(clearSky(0,0,330,0),1)
+
+for(const [mode,storm,clarity] of [['Clear',0,1],['Cloudy',0,0],['Sandstorm',1,0],['Auto',1,0]]){
+ const preset=weatherAt(mode,...bank,170)
+ assert.equal(preset.storm,storm)
+ assert.equal(preset.clarity,clarity)
+ assert.equal(localStorm(...bank,preset.front),storm)
+}

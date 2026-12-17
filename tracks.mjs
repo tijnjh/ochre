@@ -1,4 +1,4 @@
-import {compression} from './tire.mjs'
+import {deflection} from './tire.mjs'
 import * as T from 'three'
 
 // Rasterize recent wheel paths into a world-aligned height field. Red is
@@ -62,7 +62,7 @@ export function sandTracks(renderer,material,body){
   const dx=x-prev.x,dz=z-prev.z,length=Math.hypot(dx,dz)
   if(length<.084)return
   if(length>1.5){history[i]=null;return}
-  const width=.34+Math.min(.095,compression(w))+.155*Math.abs(slip)+1.4*w.sink
+  const width=.34+Math.min(.095,deflection(w))+.155*Math.abs(slip)+1.4*w.sink
   const next={x,z,d:prev.d+length,slip,load,nx:-dz/length*width,nz:dx/length*width}
   if(prev.nx===undefined){prev.nx=next.nx;prev.nz=next.nz}
   const start=cursor*4
@@ -98,7 +98,7 @@ export function sandTracks(renderer,material,body){
    // Use the terrain blend at each tread pixel, even across a single tire.
    float looseGround=(1.-bedrock)*(1.-asphalt)*(1.-.6*road)*(1.-.65*corridor);
    float rubble=max(gravel,talus);
-   float imprint=looseGround*mix(1.,.18,rubble);
+   float imprint=looseGround*mix(1.,.18,rubble)+.38*shoulderRock+.11*asphalt;
    float rutDepth=looseGround*looseGround*mix(1.,.045,rubble);
    float furrow=dot(mark,vec3(-.022,.025,-.012));
    // Scale after differentiation so a sand/rock boundary cannot form a ridge.

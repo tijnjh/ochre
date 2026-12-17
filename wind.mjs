@@ -1,9 +1,10 @@
 import * as T from 'three'
 
 // Anchor vortices to world cells. Fade each one before its next life cycle.
-export function dustDevils(scene,height,vapor){
+export function dustDevils(scene,height,vapor,shade){
  const columns=Array.from({length:9},()=>Array.from({length:16},()=>{
   const puff=new T.Sprite(new T.SpriteMaterial({map:vapor,depthWrite:false,transparent:true}))
+  shade?.(puff.material)
   scene.add(puff)
   return puff
  }))
@@ -42,9 +43,10 @@ export function windAt(x,z,time,storm){
 
 // Wind carries loose sand through low saddles. Keep the anchors fixed as
 // the camera moves, and fade each sheet before recycling its grid cell.
-export function groundDust(scene,height,vapor){
+export function groundDust(scene,height,vapor,shade){
  const sheets=Array.from({length:49},()=>{
   const puff=new T.Sprite(new T.SpriteMaterial({map:vapor,depthWrite:false,transparent:true}))
+  shade?.(puff.material)
   scene.add(puff)
   return puff
  })

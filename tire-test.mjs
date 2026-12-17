@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import {ShaderLib,Vector4} from 'three'
-import {compression,deflection,deformRubber} from './tire.mjs'
-const loaded={touch:true,pressure:1,load:1}
-const flat={...loaded,pressure:.18,load:1.65}
-assert.equal(compression({...flat,touch:false}),0)
-assert(compression(loaded)>compression({...loaded,load:.3}))
-assert(compression(flat)>compression(loaded))
-assert(.4264-compression(flat)>.288*.82)
-assert(Math.abs(compression(flat)-deflection(flat)-.104*.82)<1e-8)
+import {deflection,deformRubber} from './tire.mjs'
+const loaded={touch:true,load:1}
+const heavy={...loaded,load:1.65}
+assert.equal(deflection({...heavy,touch:false}),0)
+assert(deflection(loaded)>deflection({...loaded,load:.3}))
+assert(deflection(heavy)>deflection(loaded))
+assert(.4264-deflection(heavy)>.288*.82)
+assert.equal(deflection(heavy),.044)
 for(const material of [ShaderLib.standard,ShaderLib.depth]){
  const shader={...material,uniforms:{}}
  deformRubber(shader,new Vector4(),{value:0})

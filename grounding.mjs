@@ -54,6 +54,12 @@ export function grounding(scene,heights){
   origin.set(cx,cz);data.fill(0)
   for(const mesh of scene.children){
    if(!mesh.visible)continue
+   if(mesh.name==='Roadside camp'){
+    for(const prop of mesh.children){
+     const radius=prop.userData.bankRadius
+     if(radius)stamp(mesh.position.x+prop.position.x,mesh.position.z+prop.position.z,radius,142,true)
+    }
+   }
    if(mesh.name==='Salvage'){
     for(let i=-2;i<=2;i++)stamp(mesh.position.x+i*Math.sin(mesh.rotation.y),mesh.position.z+i*Math.cos(mesh.rotation.y),1.85,165)
    }

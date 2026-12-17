@@ -11,7 +11,8 @@ run(car,120,1,0)
 assert(car.pitch>0)
 run(car,60,1,1)
 console.log('corner',car.roll,car.contacts)
-assert(car.roll<-.035)
+assert(car.roll<-.05&&car.roll>-.09)
+assert.equal(car.contacts,4)
 run(car,22,-1,0)
 assert(car.pitch<0)
 const ramp=vehicle((x,z)=>Math.max(0,Math.min(3,(-z-45)*.23,(z+73)*.23)))
@@ -89,3 +90,30 @@ assert(crossing.tires.every((t,i)=>i%2?t.sink===0:t.sink>.025))
 crossing.reset(0,20)
 run(crossing,120,0,0)
 assert(crossing.tires.every(t=>t.sink===0))
+
+// Isolate yielding ground from the existing compaction-based grip model.
+for(const direction of [-1,1]){
+ const hard=vehicle(flat),sand=vehicle(flat,0,flat,()=>1)
+ for(const body of [hard,sand]){
+  run(body,120,0,0)
+  run(body,60,direction,0)
+ }
+ assert(sand.tires.some(t=>t.sink>.038))
+ assert(direction*sand.v>0&&Math.abs(sand.v)<Math.abs(hard.v))
+ const before=Math.abs(sand.v)
+ run(sand,20,0,0)
+ assert(Math.abs(sand.v)<before)
+}
+
+function cornerEntry(handbrake){
+ const body=vehicle(flat)
+ run(body,240,1,0)
+ for(let i=0;i<30;i++)body.advance(1/60,1,1,handbrake)
+ return body
+}
+const normalTurn=cornerEntry(false),drift=cornerEntry(true)
+assert(drift.sideSpeed>normalTurn.sideSpeed*1.5)
+assert(drift.v<normalTurn.v&&drift.contacts===4)
+assert(drift.yaw>normalTurn.yaw)
+run(drift,180,0,0)
+assert(Math.abs(drift.sideSpeed)<.5)

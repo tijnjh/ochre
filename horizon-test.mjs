@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { ShaderLib } from 'three'
+import { ShaderLib, SpriteMaterial, PointsMaterial, DirectionalLight, SpotLight, Color } from 'three'
 import { horizon } from './horizon.mjs'
-import { localSun, sunlight } from './sunlight.mjs'
+import { localSun, sunlight, sandLighting } from './sunlight.mjs'
 
 const sky = horizon()
 sky.update(0, 0)
@@ -26,3 +26,23 @@ sunlight(shader, {}, null)
 assert.match(shader.fragmentShader, /directionalLight.color = clearSun \* ridgeLight/)
 assert.doesNotMatch(shader.fragmentShader, /directDiffuse\s*\*=\s*ridgeLight/)
 console.log('Mountain profile, terrain shade and directional lighting passed')
+
+const shadow=new DirectionalLight().shadow
+const beams=[new SpotLight(),new SpotLight()],ambient=new Color()
+const shade=sandLighting({},null,shadow,ambient,beams)
+for(const [material,source] of [[new SpriteMaterial(),ShaderLib.sprite],[new PointsMaterial(),ShaderLib.points]]){
+ const particle={...source,uniforms:{}}
+ shade(material)
+ material.onBeforeCompile(particle)
+ assert.match(particle.vertexShader,/sandCoord=\(sandMatrix/)
+ assert.match(particle.vertexShader,/terrainHeight\(ridgeHeights/)
+ assert.match(particle.fragmentShader,/texture\(sandDepth/)
+ assert.match(particle.fragmentShader,/outgoingLight\*=/)
+ assert.equal(particle.uniforms.sandMatrix.value,shadow.matrix)
+ assert.equal(particle.uniforms.sandAmbient.value,ambient)
+ assert.equal(particle.uniforms.sandLeft.value,beams[0].shadow.matrix)
+ assert.equal(particle.uniforms.sandRight.value,beams[1].shadow.matrix)
+ beams[0].intensity=0
+ assert.equal(particle.uniforms.sandPower.value,0)
+ assert.doesNotMatch(particle.fragmentShader,/sandDay/)
+}

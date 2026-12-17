@@ -15,22 +15,23 @@ export function localSun(height,x,y,z,sun) {
   return visibility
 }
 
-export function sunlight(shader, { keyDirection, cloudField, windOffset, clearSun }, heights) {
-  Object.assign(shader.uniforms, { cloudField, windOffset, clearSun })
+function ridgeLighting(shader, { keyDirection, cloudField, windOffset, clarity, clearSun }, heights, marker, point, extra='') {
+  Object.assign(shader.uniforms, { cloudField, windOffset, clarity, clearSun })
   shader.uniforms.ridgeHeights = { value: heights }
   shader.uniforms.ridgeSun = keyDirection
   const vary = 'varying float ridgeLight;\n'
   shader.vertexShader =
     vary +
-    'uniform sampler2D ridgeHeights,cloudField;uniform vec2 windOffset;uniform vec3 ridgeSun;\n' +
+    'uniform sampler2D ridgeHeights,cloudField;uniform vec2 windOffset;uniform vec3 ridgeSun;uniform float clarity;\n' +
     heightGLSL +
     shader.vertexShader.replace(
-      '#include <begin_vertex>',
+      marker,
       `
-   #include <begin_vertex>
-   vec3 worldPoint=(modelMatrix*vec4(position,1.)).xyz;
+   ${marker}
+   vec3 worldPoint=${point};
+   ${extra}
    vec2 shadowUV=(worldPoint.xz+ridgeSun.xz*(310.-worldPoint.y)/max(.04,ridgeSun.y)-windOffset)/1750.;
-   float cover=smoothstep(.496,.677,textureLod(cloudField,shadowUV,1.).r);
+   float cover=(1.-clarity)*smoothstep(.496,.677,textureLod(cloudField,shadowUV,1.).r);
    ridgeLight=1.;
    if(ridgeSun.y>.001&&ridgeSun.y<.98&&distance(cameraPosition,worldPoint)<390.){
     float reach=4.;
@@ -48,9 +49,66 @@ export function sunlight(shader, { keyDirection, cloudField, windOffset, clearSu
    ridgeLight*=(1.-.53*cover*smoothstep(.05,.29,ridgeSun.y));
   `
     )
+  shader.fragmentShader = vary + shader.fragmentShader
+}
+
+export function sunlight(shader, uni, heights) {
+  ridgeLighting(shader,uni,heights,'#include <begin_vertex>','(modelMatrix*vec4(position,1.)).xyz')
   // Override only the directional light. Headlights still illuminate shaded ground.
-  shader.fragmentShader = vary + 'uniform vec3 clearSun;\n' +
+  shader.fragmentShader = 'uniform vec3 clearSun;\n' +
     shader.fragmentShader.replace('#include <lights_fragment_begin>',
-      ShaderChunk.lights_fragment_begin.replace('directionalLight = directionalLights[ i ];',
+      ShaderChunk.lights_fragment_begin
+        // On the ground, broaden the shadow away from the contact patch.
+        .replace('directionalLightShadow.shadowRadius,', 'directionalLightShadow.shadowRadius*(1.+3.6*smoothstep(1.6,6.,length(terrainXZ-underbody.xy))),')
+        .replace('directionalLight = directionalLights[ i ];',
         'directionalLight = directionalLights[ i ]; directionalLight.color = clearSun * ridgeLight;'))
+}
+
+// Billboards and grit have no surface normal. Keep ambient skylight in shade
+// and attenuate just the direct component, before fog and color conversion.
+export function sandLighting(uni,heights,shadow,ambient,beams){
+ const depth={get value(){return shadow.map?.depthTexture}}
+ return material=>{
+  const compile=material.onBeforeCompile
+  material.onBeforeCompile=shader=>{
+   compile.call(material,shader)
+   const point=material.isSpriteMaterial
+    ? 'cameraPosition+mvPosition.xyz*mat3(viewMatrix)'
+    : '(modelMatrix*vec4(position,1.)).xyz'
+   const marker='#include <fog_vertex>'
+   ridgeLighting(shader,uni,heights,marker,point,'sandWorld=worldPoint; sandCoord=(sandMatrix*vec4(worldPoint,1.)).xyz;')
+   Object.assign(shader.uniforms,{sandDepth:depth,sandMatrix:{value:shadow.matrix},sandAmbient:{value:ambient},sandBeam:{value:beams[0].map},
+    sandLeft:{value:beams[0].shadow.matrix},sandRight:{value:beams[1].shadow.matrix},
+    sandPower:{get value(){return beams[0].intensity}}})
+   const vary='varying vec3 sandCoord,sandWorld;\n'
+   shader.vertexShader=vary+'uniform mat4 sandMatrix;\n'+shader.vertexShader
+   shader.fragmentShader=vary+`
+    uniform highp sampler2DShadow sandDepth;
+    uniform vec3 clearSun;
+    uniform vec3 sandAmbient;
+    uniform mat4 sandLeft,sandRight;
+    uniform sampler2D sandBeam;
+    uniform float sandPower;
+    float beamLight(mat4 projector){
+     vec4 p=projector*vec4(sandWorld,1.);
+     if(p.w<=0.||p.w>=65.)return 0.;
+     vec2 uv=p.xy/p.w;
+     if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return 0.;
+     float falloff=1.-smoothstep(.42,1.,length(uv*2.-1.));
+     return textureLod(sandBeam,uv,0.).r*falloff*pow(max(p.w,1.),-1.45)*(1.-smoothstep(42.,65.,p.w));
+    }
+   `+shader.fragmentShader.replace('#include <opaque_fragment>',`
+    float visibility=ridgeLight;
+    if(all(greaterThan(sandCoord,vec3(0.)))&&all(lessThan(sandCoord,vec3(1.)))){
+     float edge=max(abs(sandCoord.x-.5),abs(sandCoord.y-.5));
+     float shade=texture(sandDepth,sandCoord-vec3(0.,0.,.00024));
+     visibility*=mix(shade,1.,smoothstep(.44,.5,edge));
+    }
+    vec3 lighting=.78*sandAmbient+.165*clearSun*visibility;
+    if(sandPower>0.)lighting+=vec3(1.,.74,.42)*(.036*sandPower)*(beamLight(sandLeft)+beamLight(sandRight));
+    outgoingLight*=lighting;
+    #include <opaque_fragment>
+   `)
+  }
+ }
 }

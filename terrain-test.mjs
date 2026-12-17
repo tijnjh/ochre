@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { sandTracks } from './tracks.mjs'
 import * as T from 'three'
-import { height, mount, groundMaterial } from './terrain/index.mjs'
+import { height, mount, groundMaterial, route } from './terrain/index.mjs'
 
 const near = (a, b, epsilon = 1e-4) => assert(Math.abs(a - b) < epsilon, `${a} differs from ${b}`)
-// Captured before extraction, including the outcrop and a negative tile.
+// Reference samples include the graded start, the outcrop and a negative tile.
 for (const [x, z, y] of [
-  [0, 0, 64.99446498773],
+  [0, 0, 64.99521009077117],
   [-81.3, 79.8, 104.61686748208095],
   [135, -270, 93.20273047004082],
   [672.4, 222.7, 11.83467604376599]
@@ -100,3 +100,21 @@ function relief(x,z){
 assert(relief(-1760,500)<.25)
 assert(relief(-2500,-1700)>10)
 console.log('Salt pan and basalt ridge profiles passed')
+
+const canyonRoad=route(-620,0)
+for(const side of [-1,1]){
+ assert(height(canyonRoad+65*side,-620)>height(canyonRoad,-620)+25)
+}
+function crossSection(z){
+ const samples=Array.from({length:451},(_,i)=>height(i-225,z))
+ return Math.max(...samples)-Math.min(...samples)
+}
+assert(crossSection(-1340)<.2)
+assert(crossSection(-2250)>40)
+
+// Both lanes follow the same grade even where the highway crosses a slope.
+for(const z of [0,-65,-150,-300,-620,-1340,-2250]){
+ const x=route(z,0),left=height(x-3,z),right=height(x+3,z)
+ assert(Math.abs(left-right)<.12)
+ assert(Math.abs(height(x,z)-(left+right)/2)<.12)
+}

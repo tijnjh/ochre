@@ -3,7 +3,7 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 import rocks from './mats/rocks.glb'
 import bushes from './mats/rooibos.glb'
 
-export async function field(scene,height,route,shoulder,hash,iron){
+export async function field(scene,height,route,shoulder,hash,iron,campSite,biome){
  const loader=new GLTFLoader()
  const models=await Promise.all([rocks,bushes].map(bytes=>loader.parseAsync(bytes.buffer,'')))
  const patches=models.map(({scene:root},kind)=>{
@@ -20,7 +20,18 @@ export async function field(scene,height,route,shoulder,hash,iron){
    const mat=o.material
    mat.side=T.DoubleSide
    if(mat.transparent){mat.transparent=false;mat.alphaTest=.44}
-   mat.color.multiply(new T.Color(kind?0xbb935c:0xe6c19a))
+   mat.color.multiply(new T.Color(kind?0xeed7a2:0xe6c19a))
+   if(kind){
+    // Retain narrow twig silhouettes as the alpha texture loses detail.
+    if(mat.alphaTest)mat.alphaTest=.31
+    mat.normalScale.setScalar(.52)
+    mat.onBeforeCompile=shader=>{
+     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      diffuseColor.rgb=sqrt(max(diffuseColor.rgb,vec3(0.)))*vec3(.71,.57,.34);
+     `)
+    }
+   }
    const mesh=new T.InstancedMesh(geometry,mat,121)
    mesh.receiveShadow=mesh.castShadow=true
    mesh.userData.footprint=.68;mesh.userData.rock=!kind
@@ -37,25 +48,21 @@ export async function field(scene,height,route,shoulder,hash,iron){
   const o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;camp.add(o);return o
  }
  for(let i=0;i<8;i++){
-  item(new T.BoxGeometry(.11,1.35,.13),timber,i*1.7,.54,3).rotation.z=.15*Math.sin(i*7)
+  const post=item(new T.BoxGeometry(.11,1.35,.13),timber,i*1.7,.54,3)
+  post.rotation.z=.15*Math.sin(i*7)
+  post.userData.bankRadius=.33
   if(i!==3&&i!==7)for(const y of [.5,.92])item(new T.BoxGeometry(1.82,.095,.07),timber,i*1.7+.85,y,3)
  }
  for(let i=0;i<3;i++){
-  const barrel=item(new T.CylinderGeometry(.31,.31,.9,16),iron,3+i*.72,.45,1)
+  const barrel=item(new T.CylinderGeometry(.31,.31,.9,16),iron,1.3+i*.72,.45,1)
+  barrel.userData.bankRadius=.57
   for(const y of [-.26,.26]){
    const hoop=new T.Mesh(new T.TorusGeometry(.31,.018,6,16),iron)
    hoop.rotation.x=Math.PI/2;hoop.position.y=y;barrel.add(hoop)
   }
  }
+ camp.name='Roadside camp'
  scene.add(camp)
- const birds=[],wing=new T.ConeGeometry(.15,1.3,3),dark=new T.MeshBasicMaterial({color:0x302c25})
- for(let i=0;i<6;i++){
-  const bird=new T.Group()
-  for(const sign of [-1,1]){
-   const mesh=new T.Mesh(wing,dark);mesh.position.x=sign*.55;mesh.rotation.z=-sign*1.45;bird.add(mesh)
-  }
-  scene.add(bird);birds.push(bird)
- }
  // A small ground lizard darts for cover as the car approaches.
  const lizard=new T.Group(),hide=new T.MeshStandardMaterial({color:0x735636})
  const limbs=[]
@@ -70,7 +77,7 @@ export async function field(scene,height,route,shoulder,hash,iron){
  for(const x of [-.048,.048])for(const z of [-.05,.05])limbs.push(segment(x,.017,z,.047,.012,.014))
  scene.add(lizard)
  let burrow,escape=0
- const insects=new T.InstancedMesh(new T.SphereGeometry(.009,4,3),dark,32)
+ const insects=new T.InstancedMesh(new T.SphereGeometry(.009,4,3),new T.MeshBasicMaterial({color:0x302c25}),32)
  scene.add(insects)
  let cell='',last=''
  return (x,z,time,day)=>{
@@ -83,7 +90,10 @@ export async function field(scene,height,route,shoulder,hash,iron){
      const seed=hash(i+kind*39,j+3),u=i*12+10*hash(i+kind*9,j),w=j*12+10*hash(i,j+14+kind)
      if(seed<.74||Math.abs(shoulder(u,w))<5)continue
      const scale=(kind?.44:.32)+hash(i+5,j+7)**3*(kind?1.1:2.2)
-     dummy.position.set(u,height(u,w)-scale*(kind?.06:.22),w)
+     const ground=height(u,w)
+     const grade=Math.hypot(height(u+1,w)-ground,height(u,w+1)-ground)
+     if(grade>.52||Math.abs(biome(u,w)-1)<.25||biome(u,w)<.33)continue
+     dummy.position.set(u,ground-scale*(kind?.08:.29),w)
      dummy.rotation.set(0,seed*43,0);dummy.scale.setScalar(scale);dummy.updateMatrix()
      for(const m of parts)m.setMatrixAt(count,dummy.matrix)
      count++
@@ -93,6 +103,7 @@ export async function field(scene,height,route,shoulder,hash,iron){
    const j=Math.round((z+65)/390),w=j*390-65,u=route(w,Math.round(x/470))+11
    camp.visible=hash(Math.round(x/470)+73,j)>.64
    camp.position.set(u,height(u,w),w)
+   campSite.set(u,w,Number(camp.visible))
    for(const o of camp.children){
     o.userData.base??=o.position.y
     o.position.y=o.userData.base+height(u+o.position.x,w+o.position.z)-camp.position.y
@@ -104,18 +115,13 @@ export async function field(scene,height,route,shoulder,hash,iron){
    let k=0
    for(let i=a-5;i<=a+5;i++)for(let j=b-5;j<=b+5;j++)for(let l=0;l<10;l++){
     const u=i*3+3*hash(i+l*19,j),w=j*3+3*hash(i,j+l*23),r=.007+.042*hash(i+l,j-l)**4
+    const verge=Math.abs(shoulder(u,w))
+    if(verge<3.48&&hash(i+l+51,j)<.94)continue
     dummy.position.set(u,height(u,w),w);dummy.scale.set(r,r*.62,r*1.4);dummy.rotation.y=u;dummy.updateMatrix()
     grit.setMatrixAt(k,dummy.matrix);grit.setColorAt(k++,new T.Color(0xa08263).multiplyScalar(.42+hash(i+l,j)))
    }
    grit.count=k;grit.instanceMatrix.needsUpdate=grit.instanceColor.needsUpdate=true;grit.computeBoundingSphere()
   }
-  birds.forEach((bird,i)=>{
-   const angle=time*.11+i*.32,r=33+i*3
-   bird.visible=day>.25
-   bird.position.set(camp.position.x+r*Math.cos(angle),camp.position.y+26+i*1.7+Math.sin(angle),camp.position.z+r*Math.sin(angle))
-   bird.rotation.set(.14, -angle,.21)
-   bird.children.forEach((o,j)=>o.rotation.z=(j?-1:1)*(1.37+.35*Math.sin(time*8+i)*Math.max(0,Math.sin(time+i))))
-  })
   const den=Math.round((z+17)/64)
   if(den!==burrow){burrow=den;escape=0}
   const habitatZ=64*den-17,habitatX=route(habitatZ,Math.round(x/470))+3.9

@@ -85,7 +85,7 @@ vec3 optics(vec2 uv,vec2 resolution,float day){
   vec2 cell=p*94.;
   float mote=fract(sin(dot(floor(cell),vec2(71.1,13.7)))*4375.3);
   glare*=1.+.42*smoothstep(.94,1.,mote)*(1.-smoothstep(.02,.31,length(fract(cell)-.5)));
-  float spikes=pow(abs(cos(a*5.+.38)),72.)*.45*exp(-r*12.);
+  float spikes=pow(abs(cos(a*5.+.38)),72.)*.25*exp(-r*12.);
   vec2 lensAxis=vec2(dot(d,vec2(.945,.327)),dot(d,vec2(-.327,.945)));
   float streak=.27*exp(-abs(lensAxis.y)*490.-abs(lensAxis.x)*9.);
   result+=vec3(1.,.61,.26)*visibility*(glare+spikes+streak);
@@ -93,7 +93,7 @@ vec3 optics(vec2 uv,vec2 resolution,float day){
     +vec3(.25,.68,.56)*ghost(p+axis*.38,.026)
     +vec3(.24,.48,.68)*ghost(p+axis*.75,.067)
     +vec3(.98,.34,.12)*ghost(p+axis*1.12,.047);
-  result+=echoes*.014*visibility*smoothstep(.05,.4,length(axis));
+  result+=echoes*.003*visibility*smoothstep(.05,.4,length(axis));
  }
  return result;
 }`

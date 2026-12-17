@@ -21,11 +21,11 @@ export function horizon(){
   for(let i=0;i<count;i++){
    const [dx,dz]=directions[i]
    for(let j=0;j<3;j++){
-    const scale=7+j*3
+    const scale=4+j*1.5
     const u=(dx+x/ranges[j])*scale+71*j,v=(dz+z/ranges[j])*scale
-    const crest=1-Math.abs(2*noise(u,v)-1)
-    const crags=noise(u*4,v*4)*.03+noise(u*14,v*14)*.012+noise(u*39,v*39)*.005
-    const slope=.018+j*.026+crest*(.058+j*.014)+crags
+    const crest=smooth(noise(u,v))
+    const foothills=noise(u*3,v*3)*.012+noise(u*8,v*8)*.003
+    const slope=.012+j*.015+crest*(.032+j*.008)+foothills
     data[i*4+j]=Math.round(slope*1020)
    }
   }
@@ -56,11 +56,12 @@ vec3 mountains(vec3 col,vec3 d,float glare){
  vec3 flank=(texture2D(skyline,vec2(u+.0008,.5)).rgb-texture2D(skyline,vec2(u-.0008,.5)).rgb)*25.;
  for(int i=2;i>=0;i--){
   float depth=peaks[i]-slope;
-  float haze=smoothstep(.0,.13,depth);
+  float haze=smoothstep(.0,.09,depth);
   float relief=clamp(flank[i],-1.,1.)*dot(sun,vec3(-d.z,0.,d.x));
-  vec3 stone=mix(top,edge,.24)+day*vec3(.11,.065,.037)*(.7+.5*relief);
-  vec3 air=edge+vec3(.66,.49,.30)*day*glare;
-  vec3 rangeColor=mix(stone,air,.39+.16*float(i)+.26*haze);
+  vec3 stone=mix(top,edge,.24)+day*vec3(.11,.065,.037)*(.71+.74*relief);
+  vec3 air=edge+vec3(.34,.26,.17)*day*glare;
+  vec3 rangeColor=mix(stone,air,.48+.105*float(i)+.26*haze);
+  rangeColor=mix(rangeColor,edge,.47*smoothstep(.0,.065,-slope));
   col=mix(col,mix(rangeColor,edge,storm*.96),smoothstep(-aa,aa,depth));
  }
  return col;

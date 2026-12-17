@@ -27,8 +27,7 @@ float distanceAt(vec2 uv){
  float depth=texture2D(depthMap,uv).r;
  return planes.x*planes.y/mix(planes.y,planes.x,depth);
 }
-vec3 exposed(vec2 uv){
- vec3 c=texture2D(hdr,uv).rgb;
+vec3 tone(vec3 c){
  // Compress highlights together, then ease the brightest speculars to white.
  float peak=max(max(c.r,c.g),c.b);
  float over=max(0.,peak-.58);
@@ -36,6 +35,7 @@ vec3 exposed(vec2 uv){
  vec3 toned=c*(mapped/max(peak,.00001));
  return mix(toned,vec3(mapped),smoothstep(.77,3.8,peak)*.94);
 }
+vec3 exposed(vec2 uv){return tone(texture2D(hdr,uv).rgb);}
 void main(){
  vec2 d=st-.5;
  float edge=dot(d,d)*2.;
@@ -63,13 +63,22 @@ void main(){
   vec2 p=uv*vec2(size.x/size.y,1.);
   float a=airNoise(p*vec2(24.,63.)+vec2(airTime*.43,-airTime*2.7))-.5;
   float b=airNoise(p*vec2(51.,122.)+vec2(-airTime*.81,-airTime*4.4)+a*.63)-.5;
-  vec2 offset=vec2(.0016*b,.0048*a+.0025*b)*shimmer;
+  // Thin, rising layers of hot air break up the distant ground line.
+  float mirage=(1.-smoothstep(.015,.14,abs(elevation)))*smoothstep(65.,220.,range);
+  float ripple=airNoise(p*vec2(16.,205.)+vec2(-airTime*.32,-airTime*5.2)+b*.7)-.5;
+  vec2 offset=vec2(.0016*b,.0048*a+.0025*b+.0055*ripple*mirage)*shimmer;
   offset.x*=size.y/size.x;
   // Do not pull foreground silhouettes into the refracted background.
   uv+=offset*smoothstep(24.,45.,distanceAt(uv+offset));
  }
- vec3 color=cinema?exposed(uv):texture2D(hdr,uv).rgb;
+ // A small, symmetric lens blur before motion blur and film grain.
+ vec2 radius=vec2(clamp(.52*size.y/1080.,.42,.78))/size;
+ vec2 diagonal=vec2(radius.x,-radius.y);
+ vec3 soft=.25*(texture2D(hdr,uv+radius).rgb+texture2D(hdr,uv-radius).rgb
+               +texture2D(hdr,uv+diagonal).rgb+texture2D(hdr,uv-diagonal).rgb);
+ vec3 color=mix(texture2D(hdr,uv).rgb,soft,.34);
  if(cinema){
+  color=tone(color);
   float depth=texture2D(depthMap,uv).r;
   vec4 clip=vec4(uv*2.-1.,depth*2.-1.,1.);
   // The rally meshes mark their pixels in the opaque buffer's spare alpha channel.
@@ -105,8 +114,10 @@ void main(){
   color=mix(color,.5*(inside+outside),.21*smoothstep(.22,.88,edge));
   // Muted mineral colours with warm highlights and a cooler shadow toe.
   float grey=dot(color,vec3(.2126,.7152,.0722));
-  vec3 printColor=mix(vec3(grey),color,.78);
-  printColor*=mix(vec3(.86,.95,1.04),vec3(1.045,1.01,.94),smoothstep(.025,.43,grey));
+  // Keep the black point anchored while preserving detail in deep shade.
+  float contrast=mix(.57,1.12,smoothstep(.008,.22,grey));
+  vec3 printColor=mix(vec3(grey),color,.87)*mix(contrast,1.,smoothstep(.35,.9,grey));
+  printColor*=mix(vec3(.86,.95,1.04),vec3(1.015,1.01,.99),smoothstep(.025,.43,grey));
   color=mix(color,printColor,dayGrade);
   color=max(vec3(0.),color)*(1.-.15*smoothstep(.22,1.,edge));
  }
@@ -116,7 +127,7 @@ void main(){
   vec2 p=gl_FragCoord.xy+vec2(frameSeed*19.,frameSeed*47.);
   float grain=noise(p)+noise(p.yx+71.9)-1.;
   float luma=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));
-  float response=.004+.014*sqrt(clamp(4.*luma*(1.-luma),0.,1.));
+  float response=.0018+.006*sqrt(clamp(4.*luma*(1.-luma),0.,1.));
   gl_FragColor.rgb=clamp(gl_FragColor.rgb+grain*response,0.,1.);
  }
 }`
@@ -151,7 +162,7 @@ export function createFilm(renderer,camera,full,size){
    uniforms.verticalRay.value.set(view[1]/proj[0],view[5]/proj[5],-view[9])
    uniforms.airTime.value=time
    uniforms.dayGrade.value=T.MathUtils.smoothstep(sunHeight,-.14,.08)
-   uniforms.heat.value=T.MathUtils.smoothstep(sunHeight,-.085,.06)*(.48+.69*Math.max(0,sunHeight))
+   uniforms.heat.value=T.MathUtils.smoothstep(sunHeight,-.085,.06)*(.48+.69*Math.max(0,sunHeight))*(1-.85*(car.userData.storm||0))
    if(target.width!==size.x||target.height!==size.y)last=-1
    target.setSize(size.x,size.y)
    renderer.setRenderTarget(target);combine.render(renderer)

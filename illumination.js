@@ -49,7 +49,10 @@ void main(){
    if(exposed>0.){
     float weight=exposed*(1.-smoothstep(1.,8.,sqrt(d2)));
     occlusion+=weight/(1.+d2*.4);
-    vec3 incoming=min(texture2D(beauty,q).rgb,vec3(3.));
+    // Lamps and hot beam pools are direct light, not bounce. Capping their
+    // luminance stops the sparse noise-rotated taps from turning into a dot lattice.
+    vec3 incoming=texture2D(beauty,q).rgb;
+    incoming*=min(1.,.45/max(dot(incoming,vec3(.2126,.7152,.0722)),.0001));
     indirect+=incoming*weight;
     horizon=elevation;
    }
@@ -106,32 +109,37 @@ void main(){
  float reach=min(length(p),135.),sunlit=pow(max(0.,dot(ray,solar)),8.);
  if(reach>3.&&ray.y<.45){
   float dust=0.,headlight=0.;
-  float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-  for(int i=0;i<9;i++){
-   float t=(float(i)+jitter)/9.;
+  // Stable midpoints keep bright headlight scatter from forming a pixel
+  // lattice against slopes. Normalize to the original nine-sample exposure.
+  const int steps=16;
+  for(int i=0;i<steps;i++){
+   float t=(float(i)+.5)/float(steps);
+   float weight=t*reach*(9./float(steps));
    vec3 pos=eyeWorld[3].xyz+ray*(reach*t*t);
    float ground=terrainHeight(groundGrid,pos.xz);
    float gap=max(0.,pos.y-ground);
    vec2 field=pos.xz-windOffset;
    float band=smoothstep(.45,.88,drift(field*vec2(.061,.19))+.17*drift(field*.54));
-   float mass=exp(-gap*.36)*band*t*reach*.0016;
+   float mass=exp(-gap*.36)*band*weight*.0016;
    // Saltating grains travel in narrow streaks just above the surface.
    float sheet=drift(vec2(field.x*.19,field.y*.87-field.x*.24));
-   dust+=mass*(1.+sandStorm*6.)*(1.+5.2*exp(-gap*4.8)*smoothstep(.38,.76,sheet));
+   dust+=mass*mix(.12+.6*smoothstep(8.,65.,reach*t*t),4.4,sandStorm)*(1.+5.2*exp(-gap*4.8)*smoothstep(.38,.76,sheet));
    if(exposureState.z<.99){
     vec3 local=(bodyInverse*vec4(pos,1.)).xyz;
     float forward=-local.z-2.7;
     if(forward>.05&&forward<65.){
-     vec2 cone=vec2(.74+.077*forward,.86-.102*forward);
+     vec2 cone=vec2(.74+.047*forward,.86-.088*forward);
      vec2 uv=(local.xy-cone)/(.586*forward);
      vec2 other=(local.xy-vec2(-cone.x,cone.y))/(.586*forward);
      float power=lamps.y*textureLod(beamMap,uv*.5+.5,0.).r;
      power+=lamps.x*textureLod(beamMap,other*.5+.5,0.).r;
-     headlight+=power*t*reach*.048*exp(-forward*.092)*(.22+band)*(1.+2.*sandStorm);
+     headlight+=power*weight*.012*6./(6.+.35*forward*forward)*smoothstep(.05,1.6,forward)*(.16+.72*band)*(1.+4.*sandStorm);
     }
    }
   }
-  vec3 scatter=vec3(1.,.77,.5)*(.012+exposureState.z*(.68+sunlit*1.45));
+  // Dust near the surface is shaded by the same bank as the sky above it.
+  vec3 scatter=mix(vec3(1.,.77,.5),vec3(.69,.43,.22),sandStorm)
+    *(.012+exposureState.z*(.68+sunlit*mix(1.45,.38,sandStorm)));
   base=mix(base,scatter,1.-exp(-dust))+vec3(1.,.76,.46)*headlight;
  }
  // Intersect the view ray with the moving dust bank. Stop at opaque
@@ -150,13 +158,17 @@ void main(){
    float t=mix(entry,exitPoint,(float(j)+.5)/6.);
    vec3 point=eyeWorld[3].xyz+ray*t;
    float r=length(origin+t*direction);
-   float billow=drift((point.xz-windOffset)*.048+point.y*.022);
+   vec2 gust=(point.xz-windOffset)*.048;
+   float billow=drift(gust+point.y*.022);
+   float streamer=drift(vec2(gust.x*.75+gust.y,point.y*.39+gust.y*1.95));
+   billow=mix(billow,streamer,.56*exp(-abs(point.y-eyeWorld[3].y)*.055));
    float ceiling=75.+125.*(1.-r)+68.*billow;
    float coverage=1.-smoothstep(ceiling-48.,ceiling+24.,point.y);
-   thickness+=coverage*(1.-smoothstep(.43,1.,r))*(.48+.85*billow);
+   thickness+=coverage*(1.-smoothstep(.43,1.,r))*(.08+1.55*billow)*smoothstep(3.,21.,t);
   }
-  float depth=thickness*(exitPoint-entry)*.0024;
-  vec3 wall=vec3(.62,.36,.17)*(.022+exposureState.z*(.81+.52*sunlit));
+  float depth=thickness*(exitPoint-entry)*.0021;
+  float veilNoise=drift((eyeWorld[3].xz+ray.xz*53.-windOffset)*vec2(.064,.12)+ray.y*vec2(6.,19.));
+  vec3 wall=vec3(.62,.36,.17)*(.022+exposureState.z*(.72+.21*veilNoise+.36*sunlit));
   base=mix(base,wall,1.-exp(-depth));
  }
  base+=optics(st,size,exposureState.z);

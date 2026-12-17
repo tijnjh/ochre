@@ -5,7 +5,8 @@ export function lowBeam(x,y){
  const cutoff=1-smooth((y-.075-.055*Math.tanh(x*6))/.095)
  const hotspot=Math.exp(-7*x*x-49*(y-.025)**2)
  const spill=Math.exp(-2.8*x*x-9*(y+.17)**2)
- return cutoff*(.72*hotspot+.28*spill)*(1-smooth((Math.abs(x)-.76)/.23))
+ // fade over the outer half so an edge-on view of the cone shows no seam
+ return cutoff*(.72*hotspot+.28*spill)*(1-smooth((Math.abs(x)-.42)/.56))
 }
 
 export function moonStrength(day,moon,sun){

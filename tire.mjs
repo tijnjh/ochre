@@ -1,10 +1,5 @@
-// The suspension already lowers the hub for a leak and soft soil.
 export function deflection(tire){
- return tire.touch ? Math.min(.044,.029*tire.load*(1+.55*(1-tire.pressure))) : 0
-}
-
-export function compression(tire){
- return tire.touch ? deflection(tire)+.104*(1-tire.pressure) : 0
+ return tire.touch ? Math.min(.044,.029*tire.load) : 0
 }
 
 // Shared by the visible tread and its shadow. The contact plane stays

@@ -7,6 +7,10 @@ const canvas={style:{},getContext:()=>ctx,toBlob:fn=>fn(new Blob())}
 globalThis.document={body:{appendChild(){}},createElement:t=>t==='canvas'?canvas:{click(){clicks++}}}
 mock.method(globalThis,"setTimeout",fn=>fn())
 const camera=new PerspectiveCamera(59,1.5,.08,2300)
+camera.position.set(3,2,9)
+camera.lookAt(0,1,0)
+const origin=camera.position.clone()
+const subject=camera.getWorldDirection(origin.clone()).multiplyScalar(9.8).add(origin)
 const mode=stills({domElement:{width:1200,height:800}},camera)
 mode.toggle()
 mode.zoom(-200)
@@ -15,8 +19,12 @@ mode.save()
 const offsets=new Set()
 for(let i=0;i<8;i++){
  mode.before()
+ camera.updateMatrixWorld()
+ const projected=subject.clone().project(camera)
+ assert(Math.abs(projected.x*600)<.5&&Math.abs(projected.y*400)<.5)
  offsets.add([camera.view.offsetX,camera.view.offsetY].join())
  mode.after()
+ assert(camera.position.equals(origin))
  assert.equal(camera.view.enabled,false)
  assert.equal(ctx.globalAlpha,1/(i+1))
 }

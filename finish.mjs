@@ -40,7 +40,7 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
   }
   if(face===0){lastPos.copy(p);lastSun.copy(uni.keyDirection.value)}
  }
- const damage={value:new T.Vector4(0,0,0,0)},airflow={value:0}
+ const airflow={value:0}
  const dust={value:.21},tint={value:new T.Color('#c88e54')}
  const depositsByWheel=deposits()
  const materials={}
@@ -52,29 +52,22 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
   if(materials[kind]){mesh.material=materials[kind];return}
   const mat=mesh.material=materials[kind]=mesh.material.clone()
   const pane=kind==='pane',painted=kind==='paint'||pane,glass=kind==='glass',rubber=kind==='rubber'
-  if(painted){mat.color.set(0xffffff);mat.metalness=0;mat.roughness=.92;mat.roughnessMap=null;mat.normalScale.set(.55,.55)}
+  if(painted){mat.color.set(0xffffff);mat.metalness=0;mat.roughness=.39;mat.roughnessMap=null;mat.normalScale.set(.55,.55)}
   if(pane){mat.transparent=true;mat.depthWrite=false;mat.side=T.FrontSide;mat.opacity=.58}
   if(glass){mat.color.set(0x0b1216);mat.emissive.set(0);mat.roughness=.13}
   if(rubber)mat.color.set(0x201e1c)
   mat.customProgramCacheKey=()=>kind
   mat.onBeforeCompile=shader=>{
-   Object.assign(shader.uniforms,{damage,airflow,soilLayers:{value:depositsByWheel},envLocal:{value:target.texture},grime:dust,earth:tint,rust:{value:iron.map},wearMap:{value:height},sunDir:uni.sun,daytime:uni.day})
+   Object.assign(shader.uniforms,{airflow,soilLayers:{value:depositsByWheel},envLocal:{value:target.texture},grime:dust,earth:tint,rust:{value:iron.map},wearMap:{value:height},sunDir:uni.sun,daytime:uni.day})
    const vary='varying vec3 panelPos,panelNormal; varying float ao;\n'
-   shader.vertexShader=vary+'uniform vec4 damage;attribute float cavity;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   shader.vertexShader=vary+'attribute float cavity;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
     #include <begin_vertex>
     panelPos=position;panelNormal=normal;ao=cavity;
-    ${painted?`
-     vec2 ends=mix(damage.xy,damage.zw,smoothstep(-.4,.4,position.x));
-     float crush=mix(ends.x,ends.y,smoothstep(-1.,1.,position.z));
-     float crease=smoothstep(1.48,2.77,abs(position.z))*(1.-smoothstep(.85,1.42,position.y));
-     transformed.z-=sign(position.z)*crush*crease*(.22+.055*sin(position.y*33.+position.x*9.));
-     transformed.y+=crush*crease*.08*sin(position.x*11.);
-    `:''}
 `)
    shader.fragmentShader=vary+`
     uniform samplerCube envLocal;
     uniform sampler2D rust,wearMap;
-    uniform float grime,daytime,airflow;uniform vec4 damage;
+    uniform float grime,daytime,airflow;
     uniform vec3 earth,sunDir;uniform vec4 soilLayers[4];
     vec3 projectSurface(sampler2D tex,vec3 p,vec3 w){
      return texture2D(tex,p.yz).rgb*w.x+texture2D(tex,p.xz).rgb*w.y+texture2D(tex,p.xy).rgb*w.z;
@@ -108,7 +101,11 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
     float border=mix(paneEdge,sideEdge,sidePane);
     float cutout=1.-smoothstep(.013,.05,factory.g-factory.b);
     glazing=smoothstep(.002,.021,border)*cutout;
-    ${pane?'if(glazing<.5)discard;diffuseColor.a=.49+.23*(1.-smoothstep(.01,.08,border));':'if(glazing>=.5)discard;'}
+    ${pane?`
+     if(glazing<.5)discard;
+     float angleTint=1.-abs(dot(normalize(vViewPosition),normalize(vNormal)));
+     diffuseColor.a=.32+.32*angleTint+.19*(1.-smoothstep(.01,.08,border));
+    `:'if(glazing>=.5)discard;'}
     float gasket=smoothstep(-.014,.002,border)*cutout*(1.-glazing);
     // Narrow panel gaps with a wider band of trapped oxide. Filter by
     // pixel footprint so the seams fade instead of sparkling at distance.
@@ -125,17 +122,22 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
     float scrape=flank*smoothstep(.15,.43,q.z)*(1.-smoothstep(1.05,1.26,q.z))*step(0.,q.x)*(1.-smoothstep(.002,.016+aa,scar));
     float crust=1.-smoothstep(.004,.045,seamDist);
     float bloom=projectSurface(rust,q*.38+vec3(.2,.6,.1),weights).r;
-    float wear=.54*flakes+.29*grain+.17*clamp(bloom*3.,0.,1.)-.18*edge-.14*wheelZone-.28*(1.-ao)-.13*crust-.31*scrape;
+    float wear=.54*flakes+.29*grain+.17*clamp(bloom*3.,0.,1.)-.18*edge-.14*wheelZone-.28*(1.-ao)-.065*crust-.31*scrape;
     float scab=projectSurface(wearMap,q*.225+vec3(.12,.42,.71),weights).r;
     wear+=clamp((scab-.247)*4.,-.18,.18)-.066;
     float tail=smoothstep(1.95,2.77,q.z);
     float drip=texture2D(wearMap,q.xy*vec2(2.45,.21)+.13).r;
     float runoff=clamp(.5+(drip-.247)*9.,0.,1.);
-    wear-=tail*(.052+.11*crust+.059*runoff);
+    // Water pools at low rear edges and around the two trunk corners.
+    float cornerRust=1.-smoothstep(.025,.19,length(vec2(abs(q.x)-.76,q.z-2.53)));
+    float oxidationPatch=smoothstep(.22,.67,.68*runoff+.32*flakes);
+    wear-=tail*(.018+.12*crust*oxidationPatch+.055*runoff+.09*cornerRust);
+    wear+=.07*tail*(1.-oxidationPatch);
     chip=(1.-smoothstep(.315,.398,wear))*(1.-glazing);
     vec3 enamel=vec3(.046,.083,.061)+factory*vec3(.45,.55,.42);
     enamel*=.55+.47*flakes+.18*clamp(bloom*3.,0.,1.);
-    vec3 patina=stain*vec3(.88,.52,.32)+vec3(.041,.013,.005);
+    vec3 patina=mix(vec3(.053,.018,.008),stain*vec3(.83,.43,.22)+vec3(.031,.01,.004),.25+.75*runoff);
+    patina=mix(patina,vec3(.17,.115,.068),.46*smoothstep(.29,.38,wear));
     diffuseColor.rgb=mix(enamel,patina,chip);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.012,.011,.01),gasket);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.005,.009,.011),glazing);
@@ -161,12 +163,6 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
     float finger=(.5+.5*sin(radiusPrint*2200.+4.*sin(printUV.x*130.)))*(1.-smoothstep(.009,.021,radiusPrint));
     float scratch=abs(fract(q.y*147.+q.x*8.+.16*sin(q.x*19.))-.5);
     veil+=glazing*(finger*.17+.06*(1.-smoothstep(.005,.029,scratch))*smoothstep(.64,.95,grain))*(1.-smoothstep(.001,.007,fwidth(q.x)));
-    vec2 broken=q.xy-vec2(q.x<0.?-.51:.51,1.34);
-    float angleCrack=atan(broken.y,broken.x);
-    float fracture=abs(sin(angleCrack*6.+.42*sin(length(broken)*73.)+.12*grain));
-    vec2 ends=mix(damage.xy,damage.zw,step(0.,q.x));
-    float hit=mix(ends.x,ends.y,step(0.,q.z));
-    veil+=glazing*(1.-smoothstep(.02,.105,fracture))*(1.-smoothstep(.01,.38*hit+.011,length(broken)))*smoothstep(.1,.45,hit);
     float row=(q.y-1.305+.012*q.x*q.x)*26.;
     float footprint=max(.012,fwidth(row));
     float filament=1.-smoothstep(.0,.015+.5*footprint,abs(fract(row)-.5));
@@ -176,7 +172,7 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
     `:rubber?`
      float checking=1.-smoothstep(.008,.035,abs(grain-.23)+.032*flakes);
      diffuseColor.rgb*=1.-.36*checking;
-     powder=(.16+.44*grime)*grit*(1.15-.62*ao);
+     powder=(.11+.32*grime)*grit*(1.08-.54*ao);
     `:glass?'powder*=.19;':`
      float oxide=metalness*smoothstep(.21,.41,flakes+.14*(1.-ao))*(1.-.48*ao);
      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.18,.069,.027),oxide*.56);
@@ -186,19 +182,23 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
     diffuseColor.rgb*=ao*(.9+.2*grain);
    `).replace('#include <roughnessmap_fragment>',`
     #include <roughnessmap_fragment>
-    ${painted?'roughnessFactor=mix(clamp(roughnessFactor+.11*powder+.06*(grain-.5),.89,.99),1.,chip);roughnessFactor=mix(roughnessFactor,.085+.09*flakes,glazing);':'roughnessFactor=clamp(roughnessFactor+.47*powder+(grain-.5)*.11,.1,1.);'}
+    ${painted?'roughnessFactor=mix(clamp(roughnessFactor+.32*powder+.08*(grain-.5),.32,.96),1.,chip);roughnessFactor=mix(roughnessFactor,.085+.09*flakes,glazing);':'roughnessFactor=clamp(roughnessFactor+.47*powder+(grain-.5)*.11,.1,1.);'}
    `).replace('#include <normal_fragment_maps>',`
     #include <normal_fragment_maps>
     normal=normalize(mix(normal,nonPerturbedNormal,glazing));
     vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
     vec3 a=cross(dy,normal),b=cross(normal,dx);
     float det=dot(dx,a),relief=(grain-.5)*.00063-chip*.0011+flakes*.0006;
-    normal=normalize(normal-(1.-glazing)*sign(det)*(dFdx(relief)*a+dFdy(relief)*b)/max(abs(det),1e-8));
+    // on faces seen edge-on det nears zero and the bump would flip the normal
+    // toward the sun, lighting single pixels white; grain may only nudge it
+    vec3 bump=sign(det)*(dFdx(relief)*a+dFdy(relief)*b)/max(abs(det),1e-8);
+    bump*=min(1.,.22/max(length(bump),1e-5));
+    normal=normalize(normal-(1.-glazing)*bump);
    `).replace('#include <opaque_fragment>',`
     vec3 ray=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
     vec3 reflected=textureLod(envLocal,ray,roughnessFactor*4.3).rgb;
     float fres=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
-    float shine=${glass?'(.27+.6*fres)':painted?'(.006+.025*fres)*(1.-chip)':rubber?'(.013+.048*fres)':'(.055+.25*fres)'};
+    float shine=${glass?'(.27+.6*fres)':painted?'(.084+.45*fres)*(1.-chip)*(1.-.84*min(powder,1.))':rubber?'(.007+.022*fres)':'(.055+.25*fres)'};
     // Dark cabin behind dielectric glass, with stronger sky at grazing angles.
     float glassF=.076+.85*pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),5.);
     outgoingLight=mix(outgoingLight,outgoingLight*.22+vec3(.002,.003,.004)*daytime,glazing);
@@ -213,5 +213,5 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
 `)
   }
  }
- return {depositsByWheel,apply,skip(count){offset+=count},reflect,dust,tint,damage,airflow,probe:target.texture}
+ return {depositsByWheel,apply,skip(count){offset+=count},reflect,dust,tint,airflow,probe:target.texture}
 }
