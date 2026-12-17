@@ -407,7 +407,7 @@ function markVehicle(root){
 }
 import {desertFlora} from './desert.mjs'
 const landscape=desertFlora(s,roadHeight,n,biome,shoulder,channel)
-let keys={},x=0,z=0,yaw=0,v=0,t=12,look=-.48,pitch=0,audio,engine
+let keys={},x=0,z=0,yaw=0,v=0,t=16.95,look=-.48,pitch=0,audio,engine
 const motor=drivetrain()
 let worldDetail
 const sceneryReady=field(s,roadHeight,route,shoulder,at,iron).then(update=>worldDetail=update)
@@ -603,8 +603,9 @@ const vapor=texture(128,(i,j)=>{
  const grain=.3+.65*n(i/27,j/27)+.28*n(i/9,j/9)+.16*n(i/4,j/4)
  return [1,1,1,grain*sm(1-Math.hypot(i-64,j-64)/64)]
 })
-import {dustDevils,windAt} from './wind.mjs'
+import {dustDevils,groundDust,windAt} from './wind.mjs'
 const vortices=dustDevils(s,roadHeight,vapor)
+const driftingSand=groundDust(s,roadHeight,vapor)
 let dust=Array.from({length:192},()=>{let o=new T.Sprite(new T.SpriteMaterial({map:vapor,transparent:true,depthWrite:false,color:0xe9b178}));s.add(o);o.life=0;return o})
 let prev=0,cam=0,cy,boom=8.05,bank=0,sway=0
 // Sample diffuse ground radiance over a cosine-weighted lower hemisphere.
@@ -804,6 +805,7 @@ const lunarAngle=angle+PI+simulationTime*.001*2*PI/(1200*29.53)
 const moon=uni.moon.value.set(-.22*cos(lunarAngle)-.57*max(0,sin(lunarAngle)),sin(lunarAngle),.93*cos(lunarAngle)).normalize()
 sky.position.copy(c.position);uni.day.value=day
 vortices(x,z,simulationTime*.001,day)
+driftingSand(x,z,uni.windOffset.value,sun,day,gold,storm)
 district(x,z)
 contactShade.update(x,z)
 const midday=sm((e-.56)/.44)

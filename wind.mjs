@@ -39,3 +39,34 @@ export function windAt(x,z,time,storm){
  const bearing=.27+.24*Math.sin(z*.012+time*.29)+.12*wave
  return new T.Vector2(speed*Math.cos(bearing),speed*Math.sin(bearing))
 }
+
+// Wind carries loose sand through low saddles. Keep the anchors fixed as
+// the camera moves, and fade each sheet before recycling its grid cell.
+export function groundDust(scene,height,vapor){
+ const sheets=Array.from({length:49},()=>{
+  const puff=new T.Sprite(new T.SpriteMaterial({map:vapor,depthWrite:false,transparent:true}))
+  scene.add(puff)
+  return puff
+ })
+ const smooth=T.MathUtils.smoothstep
+ return (x,z,offset,sun,day,gold,storm)=>{
+  sheets.forEach((puff,k)=>{
+   const i=Math.round(x/40)+k%7-3,j=Math.round(z/40)+Math.floor(k/7)-3
+   const seed=i*73+j*137
+   const phase=offset.x/52+Math.sin(seed)*8
+   const age=phase-Math.floor(phase)
+   const u=i*40+12*Math.sin(seed*3)+32*(age-.5),w=j*40+14*Math.cos(seed)+8*age
+   const d=Math.hypot(u-x,w-z)
+   const fade=smooth(d,16,40)*(1-smooth(d,86,118))*Math.sin(age*Math.PI)**2
+   puff.visible=fade>.01&&day>.02&&storm<.98
+   if(!puff.visible)return
+   const y=height(u,w)
+   const hollow=(height(u-12,w)+height(u+12,w))*.5-y
+   const glow=Math.max(0,((u-x)*sun.x+(w-z)*sun.z)/d)**4
+   puff.position.set(u,y+.65,w)
+   puff.scale.set(48+14*Math.cos(seed),4.6+1.6*Math.sin(seed),1)
+   puff.material.color.setHex(0xffd49a).multiplyScalar(day*(.72+glow*.84))
+   puff.material.opacity=fade*(1-storm)*(.1+.22*smooth(hollow,-.6,1.3))*(.5+gold+.6*glow)
+  })
+ }
+}

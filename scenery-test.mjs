@@ -89,3 +89,20 @@ const shells=salvage(base,iron,vapor)
 assert.deepEqual(base.attributes.position.array,original)
 assert.notDeepEqual(shells[0][0].attributes.position.array,shells[2][0].attributes.position.array)
 console.log('Contact alignment and wreck variants passed')
+
+import {groundDust} from './wind.mjs'
+const airScene=new T.Scene()
+const drift=groundDust(airScene,(x,z)=>x*.1-z*.05,vapor)
+const breeze=new T.Vector2(14,3),sunset=new T.Vector3(0,.1,-1).normalize()
+drift(0,0,breeze,sunset,1,1,0)
+const visible=airScene.children.filter(p=>p.visible)
+assert(visible.length>0)
+for(const sheet of visible){
+ const {x,y,z}=sheet.position
+ assert(Math.abs(y-(x*.1-z*.05+.65))<1e-6)
+ assert(sheet.material.opacity>0&&sheet.material.opacity<1)
+}
+for(const [day,storm] of [[0,0],[1,1]]){
+ drift(0,0,breeze,sunset,day,0,storm)
+ assert(airScene.children.every(p=>!p.visible))
+}

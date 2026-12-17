@@ -70,5 +70,7 @@ export function suitability(kind,b,{runoff,grade},patch){
  if(kind==='yucca')return soil*stable*bank*ramp(.065,.19,grade)*2.1
  if(kind==='sage')return soil*stable*bank*2
  if(kind==='snag')return soil*stable*ramp(4.4,5.6,moisture)*1.3
- return soil*stable*ramp(3.52,4.75,moisture)*(1-.74*ramp(5.5,6.8,runoff))*2
+ // Dry tussocks persist above the wetter channel banks in broken bands.
+ const tussocks=.78*ramp(.36,.64,patch)*ramp(1.25,2.85,runoff)
+ return soil*stable*Math.max(tussocks,ramp(3.52,4.75,moisture)*(1-.74*ramp(5.5,6.8,runoff))*2)
 }

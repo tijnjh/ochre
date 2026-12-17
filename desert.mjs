@@ -90,6 +90,14 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
  const foliage=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.93,vertexColors:true})
  foliage.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,{windTime:wind,gust,path,trackOrigin,span,vehicle})
+  // Thin straw transmits warm light most strongly when viewed toward the sun.
+  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+  #if NUM_DIR_LIGHTS > 0
+   float forwardLight=max(0.,dot(-normalize(vViewPosition),directionalLights[0].direction));
+   outgoingLight+=diffuseColor.rgb*directionalLights[0].color*vec3(.31,.23,.11)*pow(forwardLight,6.);
+  #endif
+  #include <opaque_fragment>
+  `)
   shader.vertexShader='uniform vec2 gust;uniform float windTime,span;uniform sampler2D path;uniform vec2 trackOrigin;uniform vec4 vehicle;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
   #include <begin_vertex>
   vec2 root=instanceMatrix[3].xz,uvMark=(root-trackOrigin)/span+.5;
@@ -132,7 +140,9 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
     if(dist>radius)continue
     const verge=Math.abs(shoulder(x,z))
     if(verge<4.6&&(!rocky||spacing>1||hash(8)>.06))continue
-    const density=n(x/19+7,z/13)*.61+n(x/4,z/5)*.39
+    const density=kind==='grass'
+     ?n((x+.42*z)/24,(z-.42*x)/8)*.72+n(x/4,z/5)*.28
+     :n(x/19+7,z/13)*.61+n(x/4,z/5)*.39
     const b=biome(x,z)
     // Mobile sand buries larger fragments. Exposed stones follow gravel
     // pockets and banks instead of appearing as dots across open dunes.
@@ -155,7 +165,7 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
     dummy.rotation.set(rocky?hash(6)*.5:.02,TAU*hash(5),rocky?.26*hash(7):.11*hash(6))
     dummy.scale.set(size,size*(.78+hash(8)*.49),size)
     dummy.updateMatrix()
-    if(rocky)color.set(hash(9)<.33?0xc39772:0xaa7856).lerp(lava,basalt).multiplyScalar(.73+hash(6)*.47)
+    if(rocky)color.set(hash(9)<.33?0xb38a69:0x805b43).lerp(lava,basalt).multiplyScalar(.73+hash(6)*.47)
     else color.set(0xffffff).lerp(new T.Color(0xf3b670),hash(9)*.74).multiplyScalar(.67+hash(6)*.65)
     m.setColorAt(m.count,color);m.setMatrixAt(m.count++,dummy.matrix)
    }
@@ -168,10 +178,10 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
  scatter('stone',.53,30,1,.082,.64,10)
  scatter('stone',2.45,99,3,.32,.49,20)
  scatter('stone',10,195,3,.78,.32,30)
- scatter('grass',1.45,64,3,.86,.54,40)
+ scatter('grass',1.08,70,3,.98,.79,40)
  scatter('yucca',6.3,101,2,1.14,.39,61)
  scatter('sage',4.6,90,3,1.04,.34,70)
- scatter('snag',11,118,2,1.74,.4,82)
+ scatter('snag',10,118,2,2.55,.56,82)
  return (x,z,now,tracks,body,air)=>{
   drainage.prune(x,z)
   path.value=tracks.texture;trackOrigin.value=tracks.center;span.value=tracks.span
