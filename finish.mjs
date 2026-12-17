@@ -1,3 +1,4 @@
+import {deposits} from './deposits.mjs'
 import * as T from 'three'
 import occlusion from './rally-ao.bin'
 
@@ -41,6 +42,7 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
  }
  const damage={value:new T.Vector4(0,0,0,0)},airflow={value:0}
  const dust={value:.21},tint={value:new T.Color('#c88e54')}
+ const depositsByWheel=deposits()
  const materials={}
  let offset=0
  function apply(mesh,kind,baked){
@@ -56,7 +58,7 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
   if(rubber)mat.color.set(0x201e1c)
   mat.customProgramCacheKey=()=>kind
   mat.onBeforeCompile=shader=>{
-   Object.assign(shader.uniforms,{damage,airflow,envLocal:{value:target.texture},grime:dust,earth:tint,rust:{value:iron.map},wearMap:{value:height},sunDir:uni.sun,daytime:uni.day})
+   Object.assign(shader.uniforms,{damage,airflow,soilLayers:{value:depositsByWheel},envLocal:{value:target.texture},grime:dust,earth:tint,rust:{value:iron.map},wearMap:{value:height},sunDir:uni.sun,daytime:uni.day})
    const vary='varying vec3 panelPos,panelNormal; varying float ao;\n'
    shader.vertexShader=vary+'uniform vec4 damage,contactPlane;attribute float cavity;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
     #include <begin_vertex>
@@ -79,7 +81,7 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
     uniform samplerCube envLocal;
     uniform sampler2D rust,wearMap;
     uniform float grime,daytime,airflow;uniform vec4 damage;
-    uniform vec3 earth,sunDir;
+    uniform vec3 earth,sunDir;uniform vec4 soilLayers[4];
     vec3 projectSurface(sampler2D tex,vec3 p,vec3 w){
      return texture2D(tex,p.yz).rgb*w.x+texture2D(tex,p.xz).rgb*w.y+texture2D(tex,p.xy).rgb*w.z;
     }
@@ -95,6 +97,7 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
     flakes=clamp(.5+(flakes-.247)*9.,0.,1.);
     float grit=clamp(.65+stain.r*1.35+(grain-.5)*.8,0.,1.4);
     float powder=clamp((1.-smoothstep(.38,1.56,q.y))*.28+grime*.36+(.98-ao)*.23,0.,.74)*grit;
+    vec3 dustColor=earth;
     float chip=0.,glazing=0.,veil=0.,heater=0.;
     ${painted?`
     float wheelZone=1.-smoothstep(.5,.91,length(vec2(abs(q.z)-1.62,q.y-.52)));
@@ -144,6 +147,16 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.005,.009,.011),glazing);
     powder*=1.+.32*airflow*clamp(q.z*.55,-1.,1.);
     powder*=(.55+wheelZone*1.46)*(1.-.97*glazing);
+    // Carry fine sediment rearward from each arch, along the lower doors.
+    vec2 sideWeights=smoothstep(-.42,.42,q.x)*vec2(-1.,1.)+vec2(1.,0.);
+    vec4 frontSoil=soilLayers[0]*sideWeights.x+soilLayers[2]*sideWeights.y;
+    vec4 rearSoil=soilLayers[1]*sideWeights.x+soilLayers[3]*sideWeights.y;
+    vec4 sediment=mix(frontSoil,rearSoil,smoothstep(.62,1.56,q.z));
+    float streak=texture2D(wearMap,q.zy*vec2(.18,4.2)+.04*flakes).r;
+    float apron=(1.-smoothstep(.47,1.2,q.y))*(.36+.64*flank);
+    float coat=sediment.w*max(wheelZone,apron)*clamp(.65+4.*(streak-.25),.12,1.)*(1.-glazing);
+    powder+=coat*(.32+.25*grit);
+    dustColor=mix(earth,sediment.rgb,min(1.,coat*1.7));
     float dustRim=(1.-smoothstep(.015,.083,border))*glazing;
     powder+=dustRim*(.06+.21*flakes+.24*grime)+grime*(.18*seam+.11*tail)*grit+tail*(.04+.085*runoff)*grit;
     // The seams collect a fine veil of dust. Filter the rear heater
@@ -175,7 +188,7 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.18,.069,.027),oxide*.56);
      powder+=oxide*.12;
     `}
-    diffuseColor.rgb=mix(diffuseColor.rgb,earth*vec3(.68,.6,.51),min(.75,powder));
+    diffuseColor.rgb=mix(diffuseColor.rgb,dustColor*vec3(.68,.6,.51),min(.75,powder));
     diffuseColor.rgb*=ao*(.9+.2*grain);
    `).replace('#include <roughnessmap_fragment>',`
     #include <roughnessmap_fragment>
@@ -206,5 +219,5 @@ export function finish(renderer,sky,landscape,light,ambient,uni,iron,height){
 `)
   }
  }
- return {apply,skip(count){offset+=count},reflect,dust,tint,damage,airflow,probe:target.texture}
+ return {depositsByWheel,apply,skip(count){offset+=count},reflect,dust,tint,damage,airflow,probe:target.texture}
 }

@@ -1,3 +1,4 @@
+import {collect} from './deposits.mjs'
 import {drivetrain,weather} from './dynamics.mjs'
 import {field} from './field.mjs'
 import {vehicleDetails} from './vehicle-details.mjs'
@@ -642,9 +643,16 @@ for(let step=0;step<5;step++)chassis.advance(.1,0,0)
 cam=chassis.yaw
 let lastSave=0,capsized=0
 try{bodywork.dust.value=max(.21,min(.91,Number(localStorage.getItem('ochre.dust'))||.21))}catch{}
+const wheelSoil=new C()
+try{
+ const saved=JSON.parse(localStorage.getItem('ochre.sediment'))
+ if(Array.isArray(saved)&&saved.length===16&&saved.every(v=>Number.isFinite(v)&&v>=0&&v<=1))
+  bodywork.depositsByWheel.forEach((layer,i)=>layer.fromArray(saved,4*i))
+}catch{}
 function checkpoint(){
  saveLocation(chassis)
- try{localStorage.setItem('ochre.dust',bodywork.dust.value)}catch{}
+ try{localStorage.setItem('ochre.dust',bodywork.dust.value)
+  localStorage.setItem('ochre.sediment',JSON.stringify(bodywork.depositsByWheel.flatMap(layer=>layer.toArray())))}catch{}
 }
 window.addEventListener('blur',checkpoint)
 window.addEventListener('pagehide',checkpoint)
@@ -713,6 +721,11 @@ car.position.set(x,y+.014,z)
 car.quaternion.copy(chassis.quaternion)
 wheels.forEach((w,i)=>{
  const tire=chassis.tires[i]
+ if(tire.touch&&dt){
+  const soil=biome(tire.hitX,tire.hitZ),index=Math.floor(soil)
+  wheelSoil.copy(colors[index]).lerp(colors[index+1],sm(soil-index))
+  collect(bodywork.depositsByWheel[i],tire,wheelSoil,abs(v)*dt)
+ }
  contactPoints[i].set(tire.x,tire.z,Math.exp(-max(0,tire.y-tire.ground)*5))
  const pressure=tire.touch?cl(.28+.55*tire.load+.46*(1-tire.pressure)):0
  tirePlanes[i].set(tire.nx||0,tire.groundNormalY||1,tire.nz||0,pressure)
