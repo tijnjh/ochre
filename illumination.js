@@ -129,10 +129,17 @@ void main(){
     float forward=-local.z-2.7;
     if(forward>.05&&forward<65.){
      vec2 cone=vec2(.74+.047*forward,.86-.088*forward);
-     vec2 uv=(local.xy-cone)/(.586*forward);
-     vec2 other=(local.xy-vec2(-cone.x,cone.y))/(.586*forward);
+     vec2 uv=(local.xy-cone)/(.877*forward);
+     vec2 other=(local.xy-vec2(-cone.x,cone.y))/(.877*forward);
      float power=lamps.y*textureLod(beamMap,uv*.5+.5,0.).r;
      power+=lamps.x*textureLod(beamMap,other*.5+.5,0.).r;
+     // Dust filaments cross the two beams at different heights.
+     float filament=drift(field*vec2(.52,1.3)+vec2(gap*4.,gap*2.6));
+     power*=mix(.56+.88*filament,.32+1.36*filament,sandStorm);
+     // Forward scattering is strongest looking back toward the lamps.
+     vec3 toLamp=normalize(vec3(sign(local.x)*.74,.86,-2.7)-local);
+     float phase=max(0.,dot(mat3(bodyInverse)*ray,toLamp));
+     power*=.12+.88*pow(phase,6.);
      headlight+=power*weight*.012*6./(6.+.35*forward*forward)*smoothstep(.05,1.6,forward)*(.16+.72*band)*(1.+4.*sandStorm);
     }
    }
@@ -168,7 +175,14 @@ void main(){
   }
   float depth=thickness*(exitPoint-entry)*.0021;
   float veilNoise=drift((eyeWorld[3].xz+ray.xz*53.-windOffset)*vec2(.064,.12)+ray.y*vec2(6.,19.));
-  vec3 wall=vec3(.62,.36,.17)*(.022+exposureState.z*(.72+.21*veilNoise+.36*sunlit));
+  // Wind shear stretches the smaller eddies across the face of the bank.
+  vec2 sheet=(eyeWorld[3].xz+ray.xz*43.-windOffset)*.21+vec2(2.,39.)*ray.y;
+  sheet.y+=3.*veilNoise;
+  float folds=drift(sheet);
+  float wisps=drift(sheet*3.7+folds*4.);
+  float density=.52*folds+.31*wisps+.17*drift(sheet*11.+wisps*5.)-.5;
+  depth*=1.+density*.85;
+  vec3 wall=vec3(.62,.36,.17)*(.022+exposureState.z*(.72+.21*veilNoise+.36*sunlit-.32*density));
   base=mix(base,wall,1.-exp(-depth));
  }
  base+=optics(st,size,exposureState.z);

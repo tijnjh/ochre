@@ -30,7 +30,24 @@ function plant(kind,seed){
  }
  function leaf(base,angle,rise,reach,width,color,bend){
   const side=new V(-sin(angle),0,cos(angle)),out=new V(cos(angle),0,sin(angle))
-  const shrub=kind!=='grass'&&kind!=='yucca'
+  if(kind==='grass'){
+   // A narrow tapered blade curves outward and folds under its own weight.
+   let l=base,r=base
+   const twist=rand()-.5
+   for(let j=1;j<=4;j++){
+    const t=j/4
+    const center=base.clone().addScaledVector(out,reach*t*t).addScaledVector(side,twist*t*t*.11)
+    center.y+=rise*t+bend*3*t*(1-t)
+    const w=width*(1-t*t)
+    const left=center.clone().addScaledVector(side,w)
+    const right=center.clone().addScaledVector(side,-w)
+    if(j>1)tri(l,left,r,color,.88+.15*t)
+    if(j<4)tri(r,left,right,color,.86+.18*t)
+    l=left;r=right
+   }
+   return
+  }
+  const shrub=kind!=='yucca'
   if(shrub){width*=.42+.41*rand();reach*=.64+.47*rand()}
   const mid=base.clone().addScaledVector(out,reach*.38);mid.y+=rise*.63+bend
   const tip=base.clone().addScaledVector(out,reach);tip.y+=rise
@@ -50,10 +67,20 @@ function plant(kind,seed){
  }
  if(kind==='grass'||kind==='yucca'){
   const yucca=kind==='yucca'
-  for(let i=0;i<(yucca?53:38);i++){
-   const a=i*2.39996+rand()*.16,k=rand(),r=yucca?.065:k*.21
+  const blades=yucca?53:18+floor(rand()*33)
+  const spread=yucca?1:.5+rand()*.95
+  const lean=yucca?0:(rand()-.5)*.8
+  for(let i=0;i<blades;i++){
+   const a=i*2.39996+rand()*.16,k=rand(),r=yucca?.065:k*.21*spread
    const color=yucca?(k>.78?0xb78a45:rand()<.5?0x7b863f:0x9ca665):(rand()<.55?0xd9ae63:0xb58748)
-   leaf(new V(r*cos(a),-.03,r*sin(a)),a,(1-k)*(yucca?.88:.38)+rand()*.15+.04,k*(yucca?.65:.18+.29*rand()),yucca?.039:.005+.005*rand(),color,k*.135)
+   leaf(new V(r*cos(a),-.03,r*sin(a)),a+lean,(1-k)*(yucca?.88:.38)+rand()*.15+.04,k*(yucca?.65:spread*(.18+.29*rand())),yucca?.039:.005+.005*rand(),color,k*.135)
+  }
+  if(!yucca){
+   // Loose straw and short shoots fringe the taller crown.
+   for(let j=0;j<16;j++){
+    const a=rand()*TAU,r=(.12+.31*rand())*spread
+    leaf(new V(r*cos(a),-.014,r*sin(a)),a+rand()-.5,.04+.08*rand(),.04+.15*rand(),.005,0xb79157,.03)
+   }
   }
   if(yucca&&seed%2){
    stem(new V(),new V(.06,1.45,.02),.019,.009,0x96632d)
@@ -88,13 +115,21 @@ function plant(kind,seed){
  return g
 }
 function rock(seed){
- const g=new T.DodecahedronGeometry(1,seed===10?0:1),p=g.attributes.position
+ const g=new T.DodecahedronGeometry(1,seed<20?1:2),p=g.attributes.position
  for(let i=0;i<p.count;i++){
   const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
   let r=.89+.16*sin(4*x+seed)*cos(5*z+2*y)+.12*sin(7*y+3*z)
   p.setXYZ(i,x*r+y*.14,y*r*.61,z*r*.76)
  }
- g.computeVertexNormals();return g
+ // Blend worn faces toward the ellipsoid normal, retaining chipped edges.
+ g.computeVertexNormals()
+ const normal=g.attributes.normal,face=new V(),rounded=new V()
+ for(let i=0;i<p.count;i++){
+  rounded.set(p.getX(i),p.getY(i)/.3721,p.getZ(i)/.5776).normalize()
+  face.fromBufferAttribute(normal,i).lerp(rounded,.58).normalize()
+  normal.setXYZ(i,face.x,face.y,face.z)
+ }
+ return g
 }
 export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
  const drainage=catchment(height)
@@ -129,7 +164,19 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
   `)
  }
  const lava=new T.Color(0x474346)
- const stone=new T.MeshStandardMaterial({roughness:1,flatShading:true})
+ const stone=new T.MeshStandardMaterial({roughness:1})
+ stone.onBeforeCompile=shader=>{
+  shader.vertexShader='varying vec3 rockCoord;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nrockCoord=position;')
+  shader.fragmentShader='varying vec3 rockCoord;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec3 q=rockCoord*vec3(9.,19.,8.);
+   float seam=sin(q.y+1.4*sin(q.x)+.8*sin(q.z));
+   vec3 cell=floor(rockCoord*85.);
+   float grit=fract(sin(dot(cell,vec3(12.99,78.23,31.8)))*43758.54);
+   float nearDetail=1.-smoothstep(.007,.03,length(fwidth(rockCoord)));
+   diffuseColor.rgb*=.91+.105*seam+.29*(grit-.5)*nearDetail;
+  `)
+ }
  function scatter(kind,spacing,radius,variants,scale,prob,seed){
   const rocky=kind==='stone'
   const capacity=Math.ceil((radius*2/spacing+3)**2/variants*.72)
@@ -137,7 +184,7 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
    const m=new T.InstancedMesh(rocky?rock(seed+i):plant(kind,seed+i),rocky?stone:foliage,capacity)
    m.userData.footprint=rocky?1.57:kind==='grass'?.43:.83
    m.userData.rock=rocky
-   m.frustumCulled=false;m.castShadow=spacing>1;m.receiveShadow=true;m.count=0;scene.add(m);return m
+   m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;m.count=0;scene.add(m);return m
   })
   let lastX,lastZ
   groups.push((px,pz)=>{
@@ -170,13 +217,13 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
     if(m.count>=capacity)continue
     const size=scale*(rocky&&spacing>1?1+.42*basalt:1)*(.44+hash(4)**2*1.04)*min(1,(radius-dist)/(radius*.24))
     const y=height(x,z)
-    if(spacing>1){
+    if(!rocky||spacing>1){
      const grade=Math.hypot(height(x+1,z)-y,height(x,z+1)-y)
      if(grade>(rocky?.56:.4))continue
     }
     dummy.position.set(x,y-size*(rocky?.26+.29*hash(11):.029),z)
     dummy.rotation.set(rocky?hash(6)*.5:.02,TAU*hash(5),rocky?.26*hash(7):.35*(hash(6)-.42))
-    dummy.scale.set(size,size*(.68+hash(8)*.68),size)
+    dummy.scale.set(size*(.76+.48*hash(12)),size*(.68+hash(8)*.68),size)
     dummy.updateMatrix()
     if(rocky)color.set(hash(9)<.33?0xb38a69:0x805b43).lerp(lava,basalt).multiplyScalar(.73+hash(6)*.47)
     else color.set(0xffffff).lerp(new T.Color(0xf3b670),hash(9)*.74).multiplyScalar(.67+hash(6)*.65)
@@ -188,10 +235,10 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
    }
   })
  }
- scatter('stone',.53,30,1,.082,.64,10)
+ scatter('stone',.53,30,4,.082,.64,10)
  scatter('stone',2.45,99,3,.32,.49,20)
  scatter('stone',10,195,3,.78,.32,30)
- scatter('grass',1.08,70,3,.98,.79,40)
+ scatter('grass',.91,70,16,.98,.79,40)
  scatter('yucca',6.3,101,2,1.14,.39,61)
  scatter('sage',4.6,90,3,1.04,.34,70)
  scatter('snag',10,118,2,2.55,.56,82)

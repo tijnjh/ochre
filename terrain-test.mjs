@@ -7,8 +7,8 @@ const near = (a, b, epsilon = 1e-4) => assert(Math.abs(a - b) < epsilon, `${a} d
 // Reference samples include the graded start, the outcrop and a negative tile.
 for (const [x, z, y] of [
   [0, 0, 64.99521009077117],
-  [-81.3, 79.8, 104.61686748208095],
-  [135, -270, 93.20273047004082],
+  [-81.3, 79.8, 104.73021041880398],
+  [135, -270, 92.08881699812514],
   [672.4, 222.7, 11.83467604376599]
 ]) {
   near(height(x, z), y, 1e-9)

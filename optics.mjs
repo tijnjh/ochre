@@ -52,10 +52,11 @@ vec3 filament(vec2 axis){
  vec3 light=vec3(0.);
  for(int i=-8;i<=8;i++){
   float t=float(i)/8.;
-  vec2 q=st+axis*extent*t;
+  // Off-axis coma spreads highlights away from the image centre.
+  vec2 q=st+extent*(axis*t+(st-.5)*t*t*.6);
   vec3 peak=texture2D(highlights,q).rgb;
   vec3 haze=texture2D(broadGlow,q).rgb;
-  light+=max(peak-haze*1.14,vec3(0.))*exp(-abs(t)*2.65);
+  light+=max(peak-haze*1.14,vec3(0.))*exp(-abs(t)*4.1)*(1.+.45*t);
  }
  return light*.17;
 }
@@ -74,7 +75,7 @@ vec3 optics(vec2 uv,vec2 resolution,float day){
  vec3 halo=texture2D(glow0,uv).rgb*.18+texture2D(glow1,uv).rgb*.23+
    texture2D(glow2,uv).rgb*.24+texture2D(glow3,uv).rgb*.2+texture2D(glow4,uv).rgb*.15;
  vec3 result=halo*mix(.72,.36,day);
- result+=texture2D(lightStreaks,uv).rgb*mix(.95,.48,day);
+ result+=texture2D(lightStreaks,uv).rgb*mix(.36,.29,day);
  float visibility=texture2D(visibleSun,vec2(.5)).r*sunScreen.z;
  if(visibility>.001){
   vec2 aspect=vec2(resolution.x/resolution.y,1.);

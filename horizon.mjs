@@ -3,7 +3,7 @@ import {noise, smooth, mix} from './noise.mjs'
 
 // Each channel stores a skyline slope. The sky and the sun sample the same
 // circular profile, including across the seam at the negative X axis.
-const count=2048, tau=2*Math.PI
+const count=4096, tau=2*Math.PI
 const ranges=[2400,5200,11000]
 export function horizon(){
  const data=new Uint8Array(count*4)
@@ -25,7 +25,10 @@ export function horizon(){
     const u=(dx+x/ranges[j])*scale+71*j,v=(dz+z/ranges[j])*scale
     const crest=smooth(noise(u,v))
     const foothills=noise(u*3,v*3)*.012+noise(u*8,v*8)*.003
-    const slope=.012+j*.015+crest*(.032+j*.008)+foothills
+    // Eroded spurs break up broad crests at several angular scales.
+    const spurs=(noise(u*14,v*14)-.5)*.006+(noise(u*32,v*32)-.5)*.003
+      +(noise(u*67,v*67)-.5)*.0015
+    const slope=.012+j*.015+crest*(.032+j*.008)+foothills+spurs*(.4+crest)
     data[i*4+j]=Math.round(slope*1020)
    }
   }

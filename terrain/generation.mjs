@@ -122,6 +122,12 @@ function vertexHeight(x, z) {
       +crestLine*(4*n(x/56,z/34)-1.5+1.6*sin(swell*4))
     surface=mix(surface,sea,sandSea*sm((lane-6)/135))
   }
+  // Wind-carved ribs on high ground, shared by rendering and collision.
+  const windward=sm((surface-78)/25)*sm((lane-90)/65)
+  if(windward>0){
+    const seam=abs(n(x/18+wash*.27,z/33)-.5)
+    surface+=windward*(3.1*(wash-.5)+1.2*(n(x/7,z/8)-.5)-3.4*(1-sm(seam/.16)))
+  }
   // Grade the highway, then cut broad gravel washes across the backcountry.
   const graded=sm((abs(z)-300)/210)
   // The central pass descends gradually from the starting plateau. Sample

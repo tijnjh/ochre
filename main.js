@@ -75,7 +75,7 @@ const panorama=surface(cloudPhoto)
 panorama.wrapT=T.ClampToEdgeWrapping
 const ranges=horizon()
 const beamMap=texture(128,(i,j)=>{
- const power=lowBeam((i+.5)/64-1,(j+.5)/64-1)
+ const power=lowBeam((i+.5)/64-1,((j+.5)/64-1)*1.5)
  return [power,power,power]
 })
 beamMap.wrapS=beamMap.wrapT=T.ClampToEdgeWrapping
@@ -127,21 +127,27 @@ col+=day*vec3(1.,.75,.39)*.21*exp(-a*6.);
  vec3 h3=fract(cell.xyx*vec3(.1031,.103,.0973));
  h3+=dot(h3,h3.yzx+33.33);
  vec3 stars=fract((h3.xxy+h3.yzz)*h3.zyx);
- float starWidth=clamp(length(fwidth(skyGrid))*.37,.12,.27);
+ // Bright stars spread over more sensor pixels. Sample the apparent
+ // magnitude independently of the position within the cell.
+ float magnitude=fract((h3.x+h3.z)*h3.y);
+ float flux=.012+.22*pow(magnitude,5.)+2.6*pow(magnitude,50.);
+ float starWidth=clamp(length(fwidth(skyGrid))*.42,.10,.34)*(1.+.42*smoothstep(.15,1.,flux));
  vec2 starOffset=fract(skyGrid)-.24-.52*stars.xy;
  float point=exp(-dot(starOffset,starOffset)/(starWidth*starWidth))*.024/(starWidth*starWidth);
- col+=(1.-cloud*.91)*(1.-day)*point*step(.986,stars.z)*smoothstep(.01,.27,y)*(.04+.72*pow(stars.x,4.));
+ float moonlight=smoothstep(.0,.12,moon.y)*(.5-.5*dot(sun,moon));
+ col+=(1.-.88*moonlight*exp(-length(d-moon)*3.))*(1.-smoothstep(.015,.42,cloud))*(1.-smoothstep(.0,.28,day))*point*step(.976,stars.z)*smoothstep(.01,.27,y)*flux*mix(vec3(1.,.75,.56),vec3(.69,.84,1.),stars.y);
 // The faint stellar band washes out near the moon and at the horizon.
 float latitude=dot(d,normalize(vec3(.44,.55,-.71)));
 float belt=exp(-latitude*latitude*58.);
-float clearNight=(1.-day)*(1.-cloud)*smoothstep(.05,.45,y);
-float halo=exp(-length(d-moon)*10.)*smoothstep(.0,.12,moon.y)*(.5-.5*dot(sun,moon));
-col+=clearNight*(vec3(.014,.018,.028)*belt*(.32+.68*bank)*(1.-halo)+vec3(.042,.057,.09)*halo);
+float clearNight=(1.-day)*(1.-smoothstep(.02,.85,cloud))*smoothstep(.05,.45,y);
+float halo=exp(-length(d-moon)*10.)*moonlight;
+col+=clearNight*(vec3(.014,.018,.028)*belt*(.16+.84*bank)*(1.-halo)+vec3(.042,.057,.09)*halo);
+col+=vec3(.18,.21,.28)*halo*exp(-length(d-moon)*42.)*(1.-.8*cloud);
 vec3 lunar=(d-moon)*113.;
 float disc=length(lunar);
 if(disc<1.){
  vec3 surface=normalize(lunar-moon*sqrt(max(0.,1.-disc*disc)));
- col+=vec3(.79,.85,1.)*max(0.,dot(surface,sun))*(1.-cloud)*smoothstep(0.,.04,y);
+ col+=vec3(3.2,3.55,4.)*max(0.,dot(surface,sun))*(1.-cloud)*smoothstep(0.,.04,y);
 }
 col=mix(col,edge,storm*.91);
 col=mountains(col,d,exp(-a*4.8));
@@ -157,9 +163,20 @@ function box(m,x,y,z,w,H,d,b=.024,parent){return part(new RoundedBoxGeometry(w,H
 const wheels=Array.from({length:4},()=>{const group=new T.Group;s.add(group);return group})
 glass.color.set(0x15202a)
 iron.color.set(0xcb9580)
+// Light reflected off the road and suspended grit fills the shadow beneath
+// the bumper. Its short reach keeps the direct beam dominant farther out.
+const roadBounce=new T.PointLight(0xffd5a5,0,16,1.55)
+roadBounce.position.set(0,1.1,-4.25)
+car.add(roadBounce)
 for(let i of [-1,1]){
- let beam=new T.SpotLight(0xffdfae,0,65,.53,.74,1.45)
+ let beam=new T.SpotLight(0xffdfae,0,65,.72,.92,1.45)
  beam.map=beamMap
+ beam.castShadow=true
+ beam.shadow.mapSize.set(1024,1024)
+ beam.shadow.camera.near=.15
+ beam.shadow.normalBias=.009
+ beam.shadow.bias=-.00004
+ beam.shadow.radius=1.6
  beam.position.set(i*.74,.86,-2.7);beam.target.position.set(i*1.5,-.58,-19);car.add(beam,beam.target)
 }
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -274,7 +291,10 @@ for(const sign of [-1,1]){
  for(const x of [.615,.835]){
   part(new T.CylinderGeometry(.111,.111,.048,32),steel,sign*x,.87,-2.551).rotation.x=PI/2
   part(new T.TorusGeometry(.096,.006,8,40),steel,sign*x,.87,-2.593)
-  part(new T.CylinderGeometry(.092,.092,.03,32),headlamp,sign*x,.87,-2.578).rotation.x=PI/2
+  const lens=new T.CylinderGeometry(.092,.092,.03,32)
+  // Inner driving lamps have a narrower reflector than the outer dipped pair.
+  lens.setAttribute('drivingLamp',new T.BufferAttribute(new Float32Array(lens.attributes.position.count).fill(x<.7?1:0),1))
+  part(lens,headlamp,sign*x,.87,-2.578).rotation.x=PI/2
  }
  part(new T.CylinderGeometry(.07,.07,.45,24),steel,sign*.71,.475,2.62).rotation.x=PI/2
  part(new T.CircleGeometry(.061,24),soot,sign*.71,.475,2.846)
@@ -296,14 +316,19 @@ const axleLeft=new V(),axleRight=new V(),axleAxis=new V(1,0,0)
 // A fluted reflector surrounding the small bright core of each sealed beam.
 headlamp.customProgramCacheKey=()=>'sealedBeam'
 headlamp.onBeforeCompile=shader=>{
- shader.vertexShader='varying vec2 lampFace;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n lampFace=position.xz/.092;')
+ shader.vertexShader='attribute float drivingLamp;varying float innerLamp;varying vec2 lampFace;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n innerLamp=drivingLamp;lampFace=position.xz/.092;')
  shader.uniforms.lampScene={value:bodywork.probe}
- shader.fragmentShader='uniform mat3 normalMatrix;uniform samplerCube lampScene;varying vec2 lampFace;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+ shader.fragmentShader='uniform mat3 normalMatrix;uniform samplerCube lampScene;varying float innerLamp;varying vec2 lampFace;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
   #include <emissivemap_fragment>
   float radius=length(lampFace);
   float flute=cos(lampFace.x*29.)*(1.-smoothstep(.05,.21,fwidth(lampFace.x)));
   float reflector=(1.-smoothstep(.52,1.,radius))*(.53+.16*flute);
-  totalEmissiveRadiance*=.075+reflector+2.6*exp(-radius*radius*14.);
+  // The lens concentrates light along its optical axis. The near and far
+  // reflectors present different angles to a roadside camera.
+  float alignment=max(0.,dot(normal,normalize(vViewPosition)));
+  float core=2.6*exp(-radius*radius*14.)*pow(alignment,12.);
+  float outputScale=mix(1.,.12+.35*pow(alignment,24.),innerLamp);
+  totalEmissiveRadiance*=outputScale*(.075+reflector*(.25+.75*alignment)+core);
   diffuseColor.rgb*=.095+.22*reflector;
   // A shallow convex cover over a concave silver reflector. The bowl
   // inverts the horizon, with vertical prisms breaking up the reflection.
@@ -531,10 +556,14 @@ function sound(){
  engine(0,0,0)
 }
 let previousView,resumeSound=false,started=false
+let photoLights=true,photoDistance=9.8,photoPan=0,photoTilt=0
 function togglePhoto(){
  if(!started)return
  if(!photo.active){
-  previousView={look,pitch}
+  photoLights=true
+  photoPan=photoTilt=0
+  photoDistance=9.8
+  previousView={look,pitch,tail:motionMaterials.get(red).emissiveIntensity,bounce:lampBounce.value}
   resumeSound=audio?.state==='running'
   if(resumeSound)audio.suspend()
   pitch=-.11
@@ -548,7 +577,15 @@ function togglePhoto(){
  releaseTouch()
  touchUI?.sync()
 }
-onwheel=e=>{if(photo.active){e.preventDefault();photo.zoom(e.deltaY)}}
+onwheel=e=>{
+ if(!photo.active)return
+ e.preventDefault()
+ // Shift + wheel moves the camera without changing the lens.
+ if(e.shiftKey){
+  photoDistance=Math.min(100,max(6,photoDistance*Math.exp(e.deltaY*.001)))
+  photo.invalidate()
+ }else photo.zoom(e.deltaY)
+}
 let weatherIndex=0,weatherTimer
 const weatherLabel=document.createElement('div')
 weatherLabel.setAttribute('role','status')
@@ -568,7 +605,26 @@ onkeydown=e=>{
   return
  }
  if(e.code==='KeyP'||(photo.active&&e.code==='Escape')){if(!e.repeat)togglePhoto();return}
- if(photo.active){if(e.code==='Enter'&&!e.repeat)photo.save();return}
+ if(photo.active){
+  if(e.code==='Enter'&&!e.repeat)photo.save()
+  if(e.code==='KeyL'&&!e.repeat){
+   photoLights=!photoLights
+   if(photoLights){
+    motionMaterials.get(red).emissiveIntensity=previousView.tail
+    lampBounce.value=previousView.bounce
+   }
+   photo.invalidate()
+   gi.film.reset()
+  }
+  if(e.code.startsWith('Arrow')){
+   e.preventDefault()
+   const step=c.fov*PI/3600
+   photoPan+=step*((e.code==='ArrowLeft')-(e.code==='ArrowRight'))
+   photoTilt+=step*((e.code==='ArrowUp')-(e.code==='ArrowDown'))
+   photo.invalidate()
+  }
+  return
+ }
  if(e.code==='Space')e.preventDefault()
  keys[e.code]=1;sound()}
 onkeyup=e=>keys[e.code]=0;onblur=()=>keys={}
@@ -862,7 +918,7 @@ if(!photo.active){
  c.fov=mix(c.fov,speedFov,1-Math.exp(-dt*3.5))
  c.updateProjectionMatrix()
 }
-let A=cam+look,D=photo.active?9.8:boom-2*pitch+chassis.air*.52,U=x+D*sin(A)+sway*cos(A),W=z+D*cos(A)-sway*sin(A)
+let A=cam+look,D=photo.active?photoDistance:boom-2*pitch+chassis.air*.52,U=x+D*sin(A)+sway*cos(A),W=z+D*cos(A)-sway*sin(A)
 // Lag along the car axis even when looking sideways.
 if(!photo.active){
  U+=.64*surge*sin(yaw)
@@ -879,6 +935,7 @@ c.position.set(U+vibration*sin(simulationTime*.032),eye+chassis.impact*.08+vibra
 c.lookAt(x-sin(A)*4,cy+1.12+cl(abs(v)/12)*.48*chassis.pitch,z-cos(A)*4)
 if(photo.active){
  c.lookAt(x,y+1.08,z)
+ c.rotateY(photoPan);c.rotateX(photoTilt)
  photo.before(Math.hypot(U-x,W-z,eye-y-1.08))
 }else c.rotateZ(bank)
 t=(t+dt*(keys.KeyT?1.8:1/50))%24
@@ -900,15 +957,23 @@ s.fog.color.lerp(new C(0xc18f60).multiplyScalar(.09+.78*day),storm*.86)
 s.fog.density=.025*storm+hazeDensity*(1-.5*clarity)+gold*.00085+(1-day)*.0018
 ambient.intensity=.04+.075*max(0,moon.y)*(1-moon.dot(sun))*.5+day*.73;ambient.color.set('#839ee0').lerp(new C('#c0cde0'),day).lerp(new C('#abcbee'),midday)
 light.color.set('#ffebcb').lerp(new C('#ffbf80'),gold).lerp(new C('#fff5e6'),midday)
-if(!photo.active||!now){
+const lightsOff=photo.active&&!photoLights
+if(lightsOff){
+ motionMaterials.get(red).emissiveIntensity=0
+ lampBounce.value=0
+}else if(!photo.active||!now){
  const braking=keys.Space||go*v<-.65
  motionMaterials.get(red).emissiveIntensity=braking?2.05:.04+.84*(1-day)
  lampBounce.value=braking?1:.34*(1-day)
 }
 // Match the diffuse skylight on an upward-facing patch of ground.
 sandAmbient.copy(ambient.color).multiplyScalar(ambient.intensity/PI)
-lamps.setScalar(1-day)
-for(const lamp of car.children)if(lamp.isSpotLight)lamp.intensity=210*(lamp.position.x<0?lamps.x:lamps.y)
+lamps.setScalar(lightsOff?0:1-day)
+roadBounce.intensity=lamps.x*4.6
+for(const lamp of car.children)if(lamp.isSpotLight){
+ lamp.intensity=128*(lamp.position.x<0?lamps.x:lamps.y)
+ lamp.shadow.autoUpdate=lamp.intensity>0
+}
 ranges.update(x,z)
 // Switch the shadow camera while both sources are below the twilight threshold.
 const lunar=moonStrength(day,moon,sun)
@@ -918,7 +983,7 @@ const direct=(1-.81*storm)*(day<.32?lunar:day*4.8)*ranges.sunlight(y+1,key)
 uni.clearSun.value.copy(light.color).multiplyScalar(direct)
 light.intensity=direct*cloudTransmission(x,y,z,key)*localSun(roadHeight,x,y+1,z,key)
 light.target.position.copy(car.position);light.position.copy(car.position).addScaledVector(key,60)
-motionMaterials.get(headlamp).emissiveIntensity=(1-day)*2.1
+motionMaterials.get(headlamp).emissiveIntensity=lamps.x*2.1
 sampleGround(dt,x,z,key)
 const zone=biome(x,z),k=Math.floor(zone)
 car.userData.heat=cl((motor.temperature-55)/48)

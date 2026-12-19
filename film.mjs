@@ -76,7 +76,8 @@ void main(){
  vec2 diagonal=vec2(radius.x,-radius.y);
  vec3 soft=.25*(texture2D(hdr,uv+radius).rgb+texture2D(hdr,uv-radius).rgb
                +texture2D(hdr,uv+diagonal).rgb+texture2D(hdr,uv-diagonal).rgb);
- vec3 color=mix(texture2D(hdr,uv).rgb,soft,.34);
+ // The sky shader already integrates point sources over a pixel.
+ vec3 color=mix(texture2D(hdr,uv).rgb,soft,.34*(1.-smoothstep(1000.,1500.,range)));
  if(cinema){
   color=tone(color);
   float depth=texture2D(depthMap,uv).r;
@@ -128,7 +129,13 @@ void main(){
   float grain=noise(p)+noise(p.yx+71.9)-1.;
   float luma=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));
   float response=.0018+.006*sqrt(clamp(4.*luma*(1.-luma),0.,1.));
-  gl_FragColor.rgb=clamp(gl_FragColor.rgb+grain*response,0.,1.);
+  // Low-light gain makes sensor noise visible even in a long, sampled still.
+  // Keep the sensor pattern fixed across the subpixel exposures.
+  float gain=(1.-dayGrade)*(1.-smoothstep(.18,.7,luma));
+  float sensor=noise(gl_FragCoord.xy+17.)+noise(gl_FragCoord.yx+53.)-1.;
+  float chroma=noise(floor(gl_FragCoord.xy*.5)+109.)-.5;
+  vec3 lowLight=vec3(sensor*.034)+vec3(.012,-.006,.016)*chroma;
+  gl_FragColor.rgb=clamp(gl_FragColor.rgb+grain*response+gain*lowLight,0.,1.);
  }
 }`
 export function createFilm(renderer,camera,full,size){

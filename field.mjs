@@ -40,18 +40,40 @@ export async function field(scene,height,route,shoulder,hash,iron,campSite,biome
   return parts
  })
  const dummy=new T.Object3D()
- const grit=new T.InstancedMesh(new T.IcosahedronGeometry(1),new T.MeshStandardMaterial({roughness:1}),1300)
- grit.receiveShadow=true;scene.add(grit)
+ const pebble=new T.IcosahedronGeometry(1,1)
+ const points=pebble.attributes.position
+ for(let i=0;i<points.count;i++){
+  const x=points.getX(i),y=points.getY(i),z=points.getZ(i)
+  const r=.93+.13*Math.sin(4*x+2*z)*Math.cos(3*y-z)
+  points.setXYZ(i,x*r+.14*y,y*r,z*r)
+ }
+ const grit=new T.InstancedMesh(pebble,new T.MeshStandardMaterial({roughness:1}),1300)
+ grit.castShadow=grit.receiveShadow=true;scene.add(grit)
  const timber=new T.MeshStandardMaterial({color:0x634331})
  const camp=new T.Group()
  function item(g,m,x,y,z){
   const o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;camp.add(o);return o
  }
+ // Cut each rail between its actual attachment points on the leaning posts.
+ const posts=[],rails=[]
  for(let i=0;i<8;i++){
-  const post=item(new T.BoxGeometry(.11,1.35,.13),timber,i*1.7,.54,3)
-  post.rotation.z=.15*Math.sin(i*7)
+  const h=1.22+.24*hash(i,18),width=.093+.038*hash(i,23)
+  const wood=timber.clone()
+  wood.color.multiplyScalar(.72+.55*hash(i,28))
+  const post=item(new T.BoxGeometry(width,h,.13),wood,i*1.7+.22*(hash(i,13)-.5),h*.5-.16,3+.09*hash(i,36))
+  post.rotation.z=.21*(hash(i,31)-.5)
   post.userData.bankRadius=.33
-  if(i!==3&&i!==7)for(const y of [.5,.92])item(new T.BoxGeometry(1.82,.095,.07),timber,i*1.7+.85,y,3)
+  posts.push(post)
+  if(i===0||i===4)continue
+  for(const y of [.5,.92]){
+   const rail=item(new T.BoxGeometry(1,.08+.025*hash(i,44),.06),wood,0,0,0)
+   rails.push({rail,i,y})
+  }
+ }
+ function joint(i,y){
+  const post=posts[i]
+  return new T.Vector3(0,y+.045*hash(i,52)-post.userData.base,.08)
+   .applyQuaternion(post.quaternion).add(post.position)
  }
  for(let i=0;i<3;i++){
   const barrel=item(new T.CylinderGeometry(.31,.31,.9,16),iron,1.3+i*.72,.45,1)
@@ -108,6 +130,12 @@ export async function field(scene,height,route,shoulder,hash,iron,campSite,biome
     o.userData.base??=o.position.y
     o.position.y=o.userData.base+height(u+o.position.x,w+o.position.z)-camp.position.y
    }
+   for(const {rail,i,y} of rails){
+    const from=joint(i-1,y),to=joint(i,y)
+    rail.position.lerpVectors(from,to,.5)
+    rail.scale.x=from.distanceTo(to)+.09
+    rail.quaternion.setFromUnitVectors(new T.Vector3(1,0,0),to.sub(from).normalize())
+   }
   }
   const a=Math.round(x/3),b=Math.round(z/3)
   if(last!==a+','+b){
@@ -117,7 +145,7 @@ export async function field(scene,height,route,shoulder,hash,iron,campSite,biome
     const u=i*3+3*hash(i+l*19,j),w=j*3+3*hash(i,j+l*23),r=.007+.042*hash(i+l,j-l)**4
     const verge=Math.abs(shoulder(u,w))
     if(verge<3.48&&hash(i+l+51,j)<.94)continue
-    dummy.position.set(u,height(u,w),w);dummy.scale.set(r,r*.62,r*1.4);dummy.rotation.y=u;dummy.updateMatrix()
+    dummy.position.set(u,height(u,w),w);dummy.scale.set(r,r*(.38+.48*hash(j,l)),r*(.78+.95*hash(i+l,j+5)));dummy.rotation.set(.35*hash(i,l),u,0);dummy.updateMatrix()
     grit.setMatrixAt(k,dummy.matrix);grit.setColorAt(k++,new T.Color(0xa08263).multiplyScalar(.42+hash(i+l,j)))
    }
    grit.count=k;grit.instanceMatrix.needsUpdate=grit.instanceColor.needsUpdate=true;grit.computeBoundingSphere()
