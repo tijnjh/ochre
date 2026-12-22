@@ -110,7 +110,8 @@ void main(){
   float luma=dot(texture2D(image,q).rgb,vec3(.2126,.7152,.0722));
   total+=log(.045+min(luma,2.4));
  }
- float target=mix(1.,clamp(pow(.33/exp(total/36.),.33),.72,1.31),daylight);
+ // A long night exposure lifts moonlit ground out of black.
+ float target=mix(1.75,clamp(pow(.41/exp(total/36.),.4),.72,1.45),daylight);
  float previous=texture2D(prior,vec2(.5)).r;
  gl_FragColor=vec4(vec3(mix(previous,target,blend)),1.);
 }`

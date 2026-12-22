@@ -1,9 +1,8 @@
 import {lowBeam,moonStrength} from './night.mjs'
-import {deflection,deformRubber} from './tire.mjs'
+import {deflection,deformRubber,wheelRadius} from './tire.mjs'
 import {collect} from './deposits.mjs'
 import {drivetrain,weatherModes,weatherAt} from './dynamics.mjs'
 import {field} from './field.mjs'
-import {vehicleDetails} from './vehicle-details.mjs'
 import {acoustics} from './acoustics.mjs'
 import {restoreLocation,saveLocation} from './location.mjs'
 import {sandTracks} from './tracks.mjs'
@@ -12,11 +11,13 @@ import {salvage} from './salvage.mjs'
 import {grounding} from './grounding.mjs'
 import {horizon,mountainsGLSL} from './horizon.mjs'
 import {sunlight,localSun,sandLighting} from './sunlight.mjs'
+import {farShadow} from './far-shadow.mjs'
 import {createGI} from './illumination.js'
 import * as T from 'three'
 const r=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'}),s=new T.Scene,c=new T.PerspectiveCamera(59,1,.08,2300),V=T.Vector3,C=T.Color
 import {stills} from './stills.mjs'
-const photo=stills(r,c)
+import {exposure} from './exposure.mjs'
+const photo=stills(r,c,exposure(r))
 document.body.append(r.domElement)
 onresize=()=>{photo.invalidate();r.setPixelRatio(Math.min(1.6,devicePixelRatio));r.setSize(innerWidth,innerHeight);c.aspect=innerWidth/innerHeight;c.updateProjectionMatrix()};onresize()
 r.shadowMap.enabled=true;r.shadowMap.type=T.PCFShadowMap
@@ -45,11 +46,38 @@ import shale from './mats/shale_diff.jpg'
 import shaleNormals from './mats/shale_nor_gl.jpg'
 import rockFace from './mats/rock_diff.jpg'
 import rockRelief from './mats/rock_nor_gl.jpg'
-const cliffColor=surface(rockFace,true),cliffNormals=surface(rockRelief)
-const gravelColor=surface(shale,true),gravelNormals=surface(shaleNormals)
+const cliffColor=surface(rockFace,true)
+import panColor from './mats/dry_ground_diff.jpg'
+import panRelief from './mats/dry_ground_relief.jpg'
+import stonyColor from './mats/dry_rocks_diff.jpg'
+import stonyRelief from './mats/dry_rocks_relief.jpg'
+// The ground shader is out of texture units, so its scans share two arrays.
+function layers(urls,color=false){
+ const size=2048,data=new Uint8Array(size*size*4*urls.length)
+ const t=new T.DataArrayTexture(data,size,size,urls.length)
+ t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8
+ t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true
+ if(color)t.colorSpace=T.SRGBColorSpace
+ materialsReady.push(Promise.all(urls.map(async(url,i)=>{
+  const image=new Image();image.src=url;await image.decode()
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=size
+  const pen=canvas.getContext('2d',{willReadFrequently:true})
+  // Match the orientation of textures uploaded from images.
+  pen.translate(0,size);pen.scale(1,-1);pen.drawImage(image,0,0,size,size)
+  data.set(pen.getImageData(0,0,size,size).data,i*size*size*4)
+ })).then(()=>{t.needsUpdate=true}))
+ return t
+}
+const groundScans=layers([shale,rockFace,panColor,stonyColor],true),groundRelief=layers([shaleNormals,rockRelief,panRelief,stonyRelief])
 const light=new T.DirectionalLight(),ambient=new T.HemisphereLight(0xffebdc,0xc28361,1)
-s.add(light,light.target,ambient);light.castShadow=true;Object.assign(light.shadow.camera,{left:-14,right:14,top:14,bottom:-14,near:.1,far:150});light.shadow.mapSize.set(2048,2048);light.shadow.normalBias=.012;light.shadow.radius=1.9
-const hazeDensity=.0066
+s.add(light,light.target,ambient);light.castShadow=true;light.shadow.intensity=.84;Object.assign(light.shadow.camera,{left:-14,right:14,top:14,bottom:-14,near:.1,far:150});light.shadow.mapSize.set(2048,2048);light.shadow.normalBias=.034;light.shadow.bias=-.00012;light.shadow.radius=1.9
+const shadeDistance=farShadow(s)
+const hazeDensity=.0034
+// Stones and brush are darker than the haze that fills in behind them.
+// Three mirrors the ambient light in every surface. The car carries its own
+// reflections and the desert is matte, so that sheen would only count twice.
+T.ShaderChunk.lights_fragment_end=T.ShaderChunk.lights_fragment_end.replace('#if defined( RE_IndirectSpecular )','#if defined( RE_IndirectSpecular )\nradiance=vec3(0.);clearcoatRadiance=vec3(0.);')
+T.ShaderChunk.fog_fragment=T.ShaderChunk.fog_fragment.replace('fogColor, fogFactor','fogColor*(1.-.2*smoothstep(70.,190.,vFogDepth)), fogFactor')
 s.fog=new T.FogExp2(0xffc299,hazeDensity)
 // Periodic, multi-scale density shared by the cloud layer and its shadow.
 const cloudField=texture(256,(i,j)=>{
@@ -73,16 +101,21 @@ function cloudTransmission(x,y,z,sun){
 }
 const panorama=surface(cloudPhoto)
 panorama.wrapT=T.ClampToEdgeWrapping
-const ranges=horizon()
+import skylineProfile from './mats/ranges_skyline.bin'
+import rangesDiff from './mats/ranges_diff.jpg'
+import rangesRelief from './mats/ranges_relief.jpg'
+const ranges=horizon(skylineProfile)
+const rangeColour=surface(rangesDiff,true),rangeRelief=surface(rangesRelief)
+rangeColour.wrapT=rangeRelief.wrapT=T.ClampToEdgeWrapping
 const beamMap=texture(128,(i,j)=>{
  const power=lowBeam((i+.5)/64-1,((j+.5)/64-1)*1.5)
  return [power,power,power]
 })
 beamMap.wrapS=beamMap.wrapT=T.ClampToEdgeWrapping
 const lamps=new T.Vector2()
-const uni={campSite:{value:new V},clarity:{value:0},keyDirection:{value:new V},skyline:{value:ranges.texture},clearSun:{value:new C},storm:{value:0},moon:{value:new V},panorama:{value:panorama},cloudField:{value:cloudField},windOffset:{value:new T.Vector2()},sun:{value:new V},top:{value:new C},edge:{value:s.fog.color},day:{value:1}}
+const uni={sharpness:{value:1},campSite:{value:new V},clarity:{value:0},keyDirection:{value:new V},skyline:{value:ranges.texture},rangeColour:{value:rangeColour},rangeRelief:{value:rangeRelief},clearSun:{value:new C},storm:{value:0},moon:{value:new V},panorama:{value:panorama},cloudField:{value:cloudField},windOffset:{value:new T.Vector2()},sun:{value:new V},top:{value:new C},edge:{value:s.fog.color},day:{value:1}}
 const ground=groundMaterial(uni,{
- map:surface(grit,true),normalMap:surface(relief),cliffColor,cliffNormals,gravelColor,gravelNormals
+ map:surface(grit,true),normalMap:surface(relief),groundScans,groundRelief
 })
 const land=mount(s,ground)
 const gi=createGI(r,c,land.heights,uni.windOffset,beamMap,lamps)
@@ -109,8 +142,15 @@ gx.x-=round(gx.x);gy.x-=round(gy.x);
 vec3 plate=textureGrad(panorama,pano,gx,gy).rgb;
 float hotspot=1.-smoothstep(.064,.17,length((pano-vec2(.60,.765))*vec2(1.7,1.)));
 plate=mix(plate,textureGrad(panorama,pano+vec2(.32,0.),gx,gy).rgb,hotspot);
+// The plate is soft for a long look, so restore its local contrast.
+plate+=.5*(plate-textureGrad(panorama,pano,gx*9.+vec2(.0022,0.),gy*9.+vec2(0.,.0044)).rgb)*(1.-hotspot);
 float bank=texture2D(cloudField,skyUV).r;
 float density=clamp(plate.r*1.25-.35*plate.b-.13,0.,1.);
+// Fray the edges at scales the plate cannot hold.
+vec2 wisp=pano*vec2(2.,1.)*260.;
+wisp+=1.3*vec2(spurNoise(wisp*.6),spurNoise(wisp*.6+9.));
+float fray=spurNoise(wisp)*.5+spurNoise(wisp*2.3+5.)*.27+spurNoise(wisp*5.1+2.)*.15+spurNoise(wisp*11.)*.08;
+density=clamp(density+(fray-.5)*1.5*density*(1.-density)*smoothstep(.24,.46,density),0.,1.);
 float cloud=(1.-clarity)*smoothstep(.15,.64,density)*smoothstep(.025,.20,y);
 float lowSun=1.-smoothstep(.02,.53,sun.y);
 float edgeGlow=exp(-a*3.4);
@@ -119,6 +159,13 @@ vec3 whites=mix(vec3(1.22,1.19,1.12),vec3(1.45,.82,.41),lowSun);
 vec3 lit=mix(shade,whites,day*smoothstep(.53,1.,plate.r));
 lit+=day*edgeGlow*vec3(1.,.72,.42)*(.55+plate.r);
 col=mix(col,lit,cloud*(.56+.42*bank));
+// Even a clear day has some ice high up, combed into long streaks.
+vec2 ice=d.xz/(.07+y)+windOffset*.0002;
+ice=mat2(.83,.56,-.56,.83)*ice;
+ice+=.38*vec2(spurNoise(ice*.8+3.),spurNoise(ice*.8+31.))+.16*vec2(spurNoise(ice*4.1+11.),spurNoise(ice*4.1+47.));
+float comb=.42*spurNoise(ice*vec2(.8,2.3))+.26*spurNoise(ice*vec2(2.4,7.3)+7.)+.18*spurNoise(ice*vec2(6.7,17.)+13.)+.14*spurNoise(ice*vec2(18.,41.)+19.);
+float cirrus=smoothstep(.42,.8,comb)*smoothstep(.45,.78,spurNoise(ice*.42+61.))*smoothstep(.03,.14,y);
+col=mix(col,whites*.86,.2*cirrus*clarity*day*(1.-storm));
 col+=day*(1.-clarity)*(bank-.5)*.045*smoothstep(.02,.3,y);
 col+=(1.-.84*cloud)*vec3(1.,.75,.46)*day*(.29*exp(-a*4.)+.52*exp(-a*19.)+2.*exp(-a*85.)+14.*(1.-smoothstep(.008,.0105,a)));
 col+=day*vec3(1.,.75,.39)*.21*exp(-a*6.);
@@ -155,13 +202,9 @@ col=mountains(col,d,exp(-a*4.8));
 #include <colorspace_fragment>
 }`}))
 s.add(sky)
-import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 const car=new T.Group;s.add(car)
-let iron=new T.MeshStandardMaterial({map:surface(oxide,true),normalMap:surface(pits),metalness:.26,roughness:.67}),black=new T.MeshStandardMaterial({color:0x211c1a}),steel=new T.MeshStandardMaterial({color:0x82766a,metalness:.45}),glass=new T.MeshStandardMaterial({color:0x242931,roughness:.18}),red=new T.MeshStandardMaterial({color:0x850e05,emissive:0xb90803,roughness:.26})
-function part(g,m,x,y,z,parent=car){let o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;parent.add(o);return o}
-function box(m,x,y,z,w,H,d,b=.024,parent){return part(new RoundedBoxGeometry(w,H,d,1,b),m,x,y,z,parent)}
+const iron=new T.MeshStandardMaterial({map:surface(oxide,true),normalMap:surface(pits),metalness:.26,roughness:.67})
 const wheels=Array.from({length:4},()=>{const group=new T.Group;s.add(group);return group})
-glass.color.set(0x15202a)
 iron.color.set(0xcb9580)
 // Light reflected off the road and suspended grit fills the shadow beneath
 // the bumper. Its short reach keeps the direct beam dominant farther out.
@@ -169,7 +212,7 @@ const roadBounce=new T.PointLight(0xffd5a5,0,16,1.55)
 roadBounce.position.set(0,1.1,-4.25)
 car.add(roadBounce)
 for(let i of [-1,1]){
- let beam=new T.SpotLight(0xffdfae,0,65,.72,.92,1.45)
+ let beam=new T.SpotLight(0xffdfae,0,110,.72,.92,1.35)
  beam.map=beamMap
  beam.castShadow=true
  beam.shadow.mapSize.set(1024,1024)
@@ -177,287 +220,56 @@ for(let i of [-1,1]){
  beam.shadow.normalBias=.009
  beam.shadow.bias=-.00004
  beam.shadow.radius=1.6
- beam.position.set(i*.74,.86,-2.7);beam.target.position.set(i*1.5,-.58,-19);car.add(beam,beam.target)
+ beam.position.set(i*.765,.87,-2.5);beam.target.position.set(i*1.5,.04,-19);car.add(beam,beam.target)
 }
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 // Reflections follow the same sky and sunset uniforms as the landscape.
-for(const [mat,strength] of [[glass,.52],[steel,.27],[iron,.055]]){
- mat.onBeforeCompile=shader=>{
+iron.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,{skyTop:uni.top,skyEdge:uni.edge,solar:uni.sun,daylit:uni.day})
-  if(mat===iron){
-   shader.uniforms.corrosion={value:corrosion}
-   shader.fragmentShader='uniform sampler2D corrosion;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-    vec3 dp1=dFdx(-vViewPosition),dp2=dFdy(-vViewPosition);
-    vec2 dt1=dFdx(vMapUv),dt2=dFdy(vMapUv);
-    vec3 sight=normalize(vViewPosition);
-    vec3 axis=dp1*dt2.y-dp2*dt1.y;
-    vec3 across=dp2*dt1.x-dp1*dt2.x;
-    vec2 shift=vec2(dot(sight,axis/max(length(axis),1e-8)),dot(sight,across/max(length(across),1e-8)));
-    shift*=sign(dt1.x*dt2.y-dt2.x*dt1.y)*.007;
-    float pit=1.-texture2D(corrosion,vMapUv).r;
-    vec2 paintUV=vMapUv-shift*pit;
-    pit=1.-texture2D(corrosion,paintUV).r;
-    diffuseColor.rgb*=texture2D(map,paintUV).rgb*(1.16-.58*pit);
-   `).replace('#include <normal_fragment_maps>',T.ShaderChunk.normal_fragment_maps.replaceAll('vNormalMapUv','paintUV'))
-  }
+  shader.uniforms.corrosion={value:corrosion}
+  shader.fragmentShader='uniform sampler2D corrosion;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+   vec3 dp1=dFdx(-vViewPosition),dp2=dFdy(-vViewPosition);
+   vec2 dt1=dFdx(vMapUv),dt2=dFdy(vMapUv);
+   vec3 sight=normalize(vViewPosition);
+   vec3 axis=dp1*dt2.y-dp2*dt1.y;
+   vec3 across=dp2*dt1.x-dp1*dt2.x;
+   vec2 shift=vec2(dot(sight,axis/max(length(axis),1e-8)),dot(sight,across/max(length(across),1e-8)));
+   shift*=sign(dt1.x*dt2.y-dt2.x*dt1.y)*.007;
+   float pit=1.-texture2D(corrosion,vMapUv).r;
+   vec2 paintUV=vMapUv-shift*pit;
+   pit=1.-texture2D(corrosion,paintUV).r;
+   diffuseColor.rgb*=texture2D(map,paintUV).rgb*(1.16-.58*pit);
+  `).replace('#include <normal_fragment_maps>',T.ShaderChunk.normal_fragment_maps.replaceAll('vNormalMapUv','paintUV'))
   shader.fragmentShader='uniform vec3 skyTop, skyEdge, solar; uniform float daylit;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
   vec3 ray= inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
   vec3 skyTint=mix(skyEdge,skyTop,1.-exp(-4.*max(ray.y,0.)));
   float fres=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
   vec3 bounce=mix(skyEdge*vec3(.16,.095,.055),skyTint,smoothstep(-.06,.08,ray.y));
   bounce+=daylit*pow(max(0.,dot(ray,solar)),58.)*vec3(1.34,.88,.48);
-  outgoingLight+=bounce*(.34+fres)*${strength};
+  outgoingLight+=bounce*(.34+fres)*.055;
   #include <opaque_fragment>`)
- }
- mat.customProgramCacheKey=()=>String(strength)
 }
+iron.customProgramCacheKey=()=>'iron'
 import rustHeight from './mats/height.jpg'
 import rustRoughness from './mats/rough.jpg'
 const corrosion=surface(rustHeight)
 iron.roughnessMap=surface(rustRoughness)
 iron.roughness=.91
 iron.normalScale.set(.91,.91)
-steel.roughness=.38
-import rally from './rally.glb'
-const headlamp=new T.MeshStandardMaterial({map:iron.roughnessMap,normalMap:iron.normalMap,normalScale:new T.Vector2(.055,.055),color:0xb1b5b3,roughness:.22,emissive:0xffe6be})
 import {finish} from './finish.mjs'
-const bodywork=finish(r,sky,land,light,ambient,uni,iron,corrosion)
-const paint=new T.MeshStandardMaterial()
-const tread=new T.MeshStandardMaterial({color:0x372c25,roughness:.95})
-const rim=new T.MeshStandardMaterial({color:0x857464,metalness:.43,roughness:.52})
-const trim=new T.MeshStandardMaterial({color:0x282523,roughness:.76})
+const bodywork=finish(r,sky,land,light,ambient,uni,groundScans)
 import fastback from './fastback.glb'
-import fastbackAO from './fastback-ao.bin'
-const tag=document.createElement('canvas');tag.width=512;tag.height=176
-const pen=tag.getContext('2d')
-pen.fillStyle='#dbc59d';pen.fillRect(0,0,512,176)
-pen.strokeStyle='#392d27';pen.lineWidth=7;pen.strokeRect(8,8,496,160)
-pen.fillStyle='#261e1b';pen.textAlign='center';pen.font='bold 110px monospace';pen.fillText('OC-207',256,132)
-for(let i=0;i<1900;i++){pen.fillStyle='rgba(78,39,12,.18)';pen.fillRect(Math.random()*512,Math.random()*176,Math.random()*5,Math.random()*4)}
-const plateMap=new T.CanvasTexture(tag);plateMap.colorSpace=T.SRGBColorSpace
-box(trim,0,.855,-2.49,1.94,.274,.139,.034)
-// Dark supports behind the narrow, rolled edges of the grille.
-for(let j=-2;j<=2;j++)box(black,j*.205,.858,-2.562,.014,.223,.012,.003)
-for(let j=-3;j<=3;j++)box(steel,0,.858+j*.032,-2.566,1.013,.006,.018,.003)
-box(steel,0,.858,-2.58,.048,.155,.018,.007)
-box(trim,0,.858,-2.59,.032,.136,.006,.002)
-box(steel,0,.64,-2.576,1.99,.105,.17,.044)
-box(trim,0,.92,2.88,1.95,.29,.12,.038)
-box(steel,0,.92,2.95,.54,.2,.04,.012)
-part(new T.PlaneGeometry(.495,.171),new T.MeshStandardMaterial({map:plateMap,roughness:.72}),0,.92,2.972)
-const lampBounce={value:0}
-const bumper=steel.clone()
-bumper.color.set(0x756861)
-bumper.roughness=.43
-bumper.normalMap=iron.normalMap;bumper.normalScale.set(.115,.115)
-bumper.onBeforeCompile=shader=>{
- steel.onBeforeCompile(shader)
- shader.uniforms.pitting={value:corrosion}
- shader.uniforms.lampBounce=lampBounce
- shader.fragmentShader='uniform float lampBounce;uniform sampler2D pitting;varying vec3 barPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
-  #include <color_fragment>
-  float pits=texture2D(pitting,barPoint.xy*1.35).r;
-  float oxidation=(1.-smoothstep(.184,.241,pits))*(1.-smoothstep(-.05,.045,barPoint.y));
-  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.043,.012),oxidation);
- `).replace('outgoingLight+=bounce',`
-  float lampOffset=abs(barPoint.x)-.65;
-  float redSpill=exp(-32.*lampOffset*lampOffset)*smoothstep(-.05,.06,barPoint.y);
-  outgoingLight+=vec3(.15,.004,.001)*lampBounce*redSpill;
-  outgoingLight+=(1.-.91*oxidation)*bounce`)
- shader.vertexShader='varying vec3 barPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbarPoint=position;')
-}
-bumper.customProgramCacheKey=()=>'agedBumper'
-box(bumper,0,.65,2.836,2.02,.13,.17,.052)
-// Recessed plate hardware, bumper overriders and dark exhaust interiors.
-const oxidized=steel.clone()
-oxidized.color.set(0x65594b)
-oxidized.roughness=.74
-oxidized.map=iron.map
-oxidized.normalMap=iron.normalMap
-oxidized.normalScale.set(.27,.27)
-const soot=new T.MeshStandardMaterial({color:0x090806,roughness:1})
-for(const sign of [-1,1]){
- for(const dy of [-.062,.062]){
-  part(new T.CylinderGeometry(.009,.009,.009,6),oxidized,sign*.204,.92+dy,2.976).rotation.x=PI/2
- }
- box(oxidized,sign*.365,.65,2.904,.065,.185,.075,.016)
- box(trim,sign*.365,.65,2.939,.044,.138,.016,.006)
- for(let k=0;k<3;k++){
-  const x=sign*(.482+k*.165)
-  box(steel,x,.92,2.942,.137,.234,.041,.018)
-  box(red,x,.92,2.962,.108,.198,.033,.014)
-  for(let j=-2;j<=2;j++)box(trim,x,.92+j*.034,2.979,.102,.004,.003,.001)
- }
- for(const x of [.615,.835]){
-  part(new T.CylinderGeometry(.111,.111,.048,32),steel,sign*x,.87,-2.551).rotation.x=PI/2
-  part(new T.TorusGeometry(.096,.006,8,40),steel,sign*x,.87,-2.593)
-  const lens=new T.CylinderGeometry(.092,.092,.03,32)
-  // Inner driving lamps have a narrower reflector than the outer dipped pair.
-  lens.setAttribute('drivingLamp',new T.BufferAttribute(new Float32Array(lens.attributes.position.count).fill(x<.7?1:0),1))
-  part(lens,headlamp,sign*x,.87,-2.578).rotation.x=PI/2
- }
- part(new T.CylinderGeometry(.07,.07,.45,24),steel,sign*.71,.475,2.62).rotation.x=PI/2
- part(new T.CircleGeometry(.061,24),soot,sign*.71,.475,2.846)
-}
-// Steel floor rails and exhaust cans break up the flat underside at low angles.
-const underSteel=new T.MeshStandardMaterial({color:0x282522,metalness:.27,roughness:.89})
-for(const sign of [-1,1]){
- box(underSteel,sign*.46,.325,.025,.095,.105,3.98,.014)
- box(underSteel,sign*.65,.396,2.184,.224,.165,.49,.069)
- part(new T.CylinderGeometry(.047,.047,.39,16),underSteel,sign*.71,.433,2.445).rotation.x=PI/2
-}
-const rearAxle=new T.Group()
-car.add(rearAxle)
-part(new T.CylinderGeometry(.057,.057,1.66,18),underSteel,0,0,0,rearAxle).rotation.z=PI/2
-part(new T.SphereGeometry(.167,20,12),underSteel,0,0,0,rearAxle).scale.set(1.19,.92,1.14)
-const links=wheels.map(()=>part(new T.CylinderGeometry(.038,.041,1,12),underSteel,0,0,0))
-const linkBottom=new V(),linkTop=new V(),vertical=new V(0,1,0)
-const axleLeft=new V(),axleRight=new V(),axleAxis=new V(1,0,0)
-// A fluted reflector surrounding the small bright core of each sealed beam.
-headlamp.customProgramCacheKey=()=>'sealedBeam'
-headlamp.onBeforeCompile=shader=>{
- shader.vertexShader='attribute float drivingLamp;varying float innerLamp;varying vec2 lampFace;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n innerLamp=drivingLamp;lampFace=position.xz/.092;')
- shader.uniforms.lampScene={value:bodywork.probe}
- shader.fragmentShader='uniform mat3 normalMatrix;uniform samplerCube lampScene;varying float innerLamp;varying vec2 lampFace;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
-  #include <emissivemap_fragment>
-  float radius=length(lampFace);
-  float flute=cos(lampFace.x*29.)*(1.-smoothstep(.05,.21,fwidth(lampFace.x)));
-  float reflector=(1.-smoothstep(.52,1.,radius))*(.53+.16*flute);
-  // The lens concentrates light along its optical axis. The near and far
-  // reflectors present different angles to a roadside camera.
-  float alignment=max(0.,dot(normal,normalize(vViewPosition)));
-  float core=2.6*exp(-radius*radius*14.)*pow(alignment,12.);
-  float outputScale=mix(1.,.12+.35*pow(alignment,24.),innerLamp);
-  totalEmissiveRadiance*=outputScale*(.075+reflector*(.25+.75*alignment)+core);
-  diffuseColor.rgb*=.095+.22*reflector;
-  // A shallow convex cover over a concave silver reflector. The bowl
-  // inverts the horizon, with vertical prisms breaking up the reflection.
-  vec2 face=lampFace;
-  vec3 viewDir=normalize(vViewPosition);
-  vec3 lensN=normalize(normal+normalMatrix*vec3(face.x*.28,0.,face.y*.28));
-  vec3 bowlN=normalize(normal-normalMatrix*vec3(face.x*1.54+.13*flute,0.,face.y*1.54));
-  vec3 coverRay=inverseTransformDirection(reflect(-viewDir,lensN),viewMatrix);
-  vec3 bowlRay=inverseTransformDirection(reflect(-viewDir,bowlN),viewMatrix);
-  float mask=1.-smoothstep(.85,1.,radius);
-  float cap=smoothstep(.12,.25,radius);
-  totalEmissiveRadiance+=mask*(.19*textureLod(lampScene,coverRay,1.).rgb+
-    cap*(.48+.12*flute)*textureLod(lampScene,bowlRay,2.).rgb);
- `)
-}
-// Edge darkening and molded prisms inside each tail lens.
-red.onBeforeCompile=shader=>{
- shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`
-  #include <emissivemap_fragment>
-  vec2 lensPos=vLensUv-.5;
-  float lensDust=.5+.5*sin(vLensUv.x*86.+sin(vLensUv.y*16.)*4.);
-  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.15,.079,.031),(.08+.27*lensDust)*(1.-vLensUv.y));
-  float lensFalloff=1.-smoothstep(.15,.71,length(lensPos));
-  float prism=.86+.14*cos(vLensUv.x*75.4)*(1.-smoothstep(.02,.08,fwidth(vLensUv.x)));
-  diffuseColor.rgb*=prism*(.44+.56*lensFalloff);
-  totalEmissiveRadiance*=prism*(.11+.88*lensFalloff)*(.92+.08*cos(vLensUv.y*32.));
- `)
- shader.vertexShader='varying vec2 vLensUv;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vLensUv=uv;')
- shader.fragmentShader='varying vec2 vLensUv;\n'+shader.fragmentShader
-}
-red.customProgramCacheKey=()=>'lens'
-// The interior is visible through a second, tinted pass over the cut-out panes.
-const vinyl=new T.MeshStandardMaterial({color:0x493932,roughness:.79})
-box(black,0,.68,.23,1.69,.13,2.4)
-box(trim,0,1.1,-.62,1.57,.18,.36)
-box(black,0,1.18,1.26,1.5,.1,.69)
-box(vinyl,0,1.035,.97,1.43,.34,.18,.07).rotation.x=.26
-for(const sign of [-1,1]){
- const u=sign*.419
- box(vinyl,u,.824,.12,.61,.19,.68,.085)
- box(vinyl,u,1.06,.412,.57,.60,.173,.077).rotation.x=.18
- box(vinyl,u,1.404,.48,.316,.171,.133,.05).rotation.x=.16
- for(const x of [-.119,.119])box(black,u+x,1.342,.47,.02,.1,.02)
- box(steel,sign*.995,1.216,-.537,.18,.042,.054,.014)
- box(trim,sign*1.091,1.26,-.555,.194,.113,.1,.04)
- box(steel,sign*1.091,1.26,-.501,.165,.086,.01,.004)
-}
-const steeringWheel=part(new T.TorusGeometry(.166,.016,8,32),black,-.42,1.15,-.281)
-steeringWheel.rotation.x=-.44
-box(black,0,0,0,.33,.041,.045,.012,steeringWheel)
-box(steel,0,-.078,0,.033,.15,.014,.006,steeringWheel)
-part(new T.CylinderGeometry(.045,.045,.041,24),black,0,0,.018,steeringWheel).rotation.x=PI/2
-box(trim,0,1.502,-.324,.29,.074,.044)
-const details=vehicleDetails(steel,black,part,bodywork.probe)
+import {porsche} from './porsche.mjs'
+// The old fastback survives as roadside wreckage.
 const wrecks=[]
 const coupeReady=new GLTFLoader().parseAsync(fastback.buffer,'').then(({scene})=>{
  const model=scene.children[0]
  const g=model.geometry.rotateY(PI).scale(2.92,2.92,2.92).translate(0,.865,.135)
  wrecks.push(...salvage(g,model.material,iron.map))
- // The stock wheels share the body mesh. Leave the UVs and baked vertex indices intact.
- const idx=g.index.array,faces=[],v=new T.Vector3(),center=new T.Vector3()
- for(let i=0;i<idx.length;i+=3){
-  center.set(0,0,0)
-  for(let j=0;j<3;j++)center.add(v.fromBufferAttribute(g.attributes.position,idx[i+j]))
-  center.divideScalar(3)
-  if(Math.abs(center.x)>.63&&Math.hypot(Math.abs(center.z)-1.62,center.y-.456)<.416)continue
-  faces.push(idx[i],idx[i+1],idx[i+2])
- }
- g.setIndex(faces)
- model.material.side=T.DoubleSide
- bodywork.apply(part(g,model.material,0,0,0),'paint',fastbackAO)
- const panes=part(g,model.material,0,0,0)
- panes.castShadow=false
- bodywork.apply(panes,'pane',fastbackAO)
 })
 const tireSlip=wheels.map(()=>({value:0}))
 const tirePlanes=wheels.map(()=>new T.Vector4(0,1,0,0))
-wheels.forEach(w=>w.scale.set(.91,.82,.82))
-const finishes={Metal_Brushed:steel,Paint_SatinGraphite:paint,Tyre_Rubber:tread,Trim_Black:trim,Light_Red:red,Light_White:headlamp,Glass_DarkTint:glass,Carbon_Dark:black,Wheel_Disc:rim}
-
-const rallyReady=new GLTFLoader().parseAsync(rally.buffer,'').then(({scene})=>{
- scene.updateMatrixWorld(true)
- scene.traverse(o=>{
-  if(!o.isMesh)return
-  const g=o.geometry.clone().applyMatrix4(o.matrixWorld).rotateY(PI).translate(0,0,.02)
-  const wheel=o.name.match(/Wheel_(FL|RL|FR|RR)_/)
-  if(!wheel){bodywork.skip(g.attributes.position.count);return}
-  const corner=['FL','RL','FR','RR']
-  let mat=finishes[o.material.name]||trim,parent=car
-  if(wheel){
-   const i=corner.indexOf(wheel[1])
-   parent=wheels[i]
-   g.translate(i<2?.87:-.87,-.52,i%2? -1.62:1.62)
-   if(/Spokes|Rim/.test(o.name))mat=rim
-   // fill the carcass up to the lug roots and sink the sidewall lugs into it,
-   // so the tyre reads as a smooth sidewall with shallow tread grooves
-   // instead of a cog with ribs running down to the rim
-   const p=g.attributes.position,hub=new T.Vector3()
-   if(/_(Tyre|Tread)$/.test(o.name))g.computeBoundingBox(),g.boundingBox.getCenter(hub)
-   // the cross-section is roughly a circle around (|x| 0, r .33), so the
-   // carcass grows along that normal and covers the shoulder as well as the crown
-   if(/_Tyre$/.test(o.name))for(let k=0;k<p.count;k++){
-    const x=p.getX(k),y=p.getY(k)-hub.y,z=p.getZ(k)-hub.z,r=Math.hypot(y,z),dr=r-.33,d=Math.hypot(x,dr)
-    const f=(d+.02*T.MathUtils.smoothstep(r,.38,.45))/d,radial=(.33+dr*f)/r
-    p.setXYZ(k,x*f,hub.y+y*radial,hub.z+z*radial)
-   }
-   if(/_Tread$/.test(o.name))for(let k=0;k<p.count;k++){
-    const x=p.getX(k),r=Math.hypot(p.getY(k)-hub.y,p.getZ(k)-hub.z),shoulder=T.MathUtils.smoothstep(r,.43,.48)
-    p.setX(k,T.MathUtils.lerp(Math.sign(x)*Math.min(Math.abs(x),.156),x,shoulder))
-   }
-  }
-  const mesh=part(g,mat,0,0,0,parent);mesh.name=o.name
-  bodywork.apply(mesh,mat===paint?'paint':mat===glass?'glass':mat===tread?'rubber':mat===rim?'rim':o.material.name)
-  if(mat===tread){
-   const src=mesh.material,idx=corner.indexOf(wheel[1])
-   mesh.material=src.clone()
-   mesh.material.customProgramCacheKey=()=>src.customProgramCacheKey()
-   mesh.material.onBeforeCompile=shader=>{
-    src.onBeforeCompile(shader)
-    deformRubber(shader,tirePlanes[idx],tireSlip[idx])
-   }
-   mesh.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking})
-   mesh.customDepthMaterial.onBeforeCompile=shader=>{
-    deformRubber(shader,tirePlanes[idx],tireSlip[idx])
-   }
-  }
-  if(mat===headlamp||mat===red)mesh.material=mat
- })
-})
+const carReady=porsche(car,wheels,bodywork,tirePlanes,tireSlip)
 // Mark the whole vehicle, including lamps, trim and the plate. Clone shared
 // materials before assigning the motion mask so scenery stays in world space.
 const motionMaterials=new Map()
@@ -478,7 +290,7 @@ function markVehicle(root){
  })
 }
 import {desertFlora} from './desert.mjs'
-const landscape=desertFlora(s,roadHeight,n,biome,shoulder,channel)
+const landscape=desertFlora(s,roadHeight,n,biome,shoulder,channel,cliffColor,land.surface)
 let keys={},x=0,z=0,yaw=0,v=0,t=16.95,look=-.48,pitch=0,audio,engine
 const motor=drivetrain()
 let worldDetail
@@ -555,15 +367,19 @@ function sound(){
  }
  engine(0,0,0)
 }
+function loadFilm(){
+ gi.film.still(photo.active,slideFilm)
+ photo.lens(slideFilm?1.45:1,slideFilm?4:8,abs(chassis.v)>1?256:64)
+}
 let previousView,resumeSound=false,started=false
-let photoLights=true,photoDistance=9.8,photoPan=0,photoTilt=0
+let photoLights=true,slideFilm=true,photoDistance=9.8,photoPan=0,photoTilt=0
 function togglePhoto(){
  if(!started)return
  if(!photo.active){
   photoLights=true
   photoPan=photoTilt=0
   photoDistance=9.8
-  previousView={look,pitch,tail:motionMaterials.get(red).emissiveIntensity,bounce:lampBounce.value}
+  previousView={look,pitch,tail:bodywork.lamps.tail.value}
   resumeSound=audio?.state==='running'
   if(resumeSound)audio.suspend()
   pitch=-.11
@@ -572,6 +388,10 @@ function togglePhoto(){
   if(resumeSound)audio.resume()
  }
  photo.toggle()
+ // Parked, the driver is the one behind the camera.
+ car.getObjectByName('crew').visible=!photo.active||abs(chassis.v)>1
+ uni.sharpness.value=photo.active?.2:1
+ loadFilm()
  gi.film.reset()
  keys={}
  releaseTouch()
@@ -607,11 +427,11 @@ onkeydown=e=>{
  if(e.code==='KeyP'||(photo.active&&e.code==='Escape')){if(!e.repeat)togglePhoto();return}
  if(photo.active){
   if(e.code==='Enter'&&!e.repeat)photo.save()
+  if(e.code==='KeyF'&&!e.repeat){slideFilm=!slideFilm;loadFilm()}
   if(e.code==='KeyL'&&!e.repeat){
    photoLights=!photoLights
    if(photoLights){
-    motionMaterials.get(red).emissiveIntensity=previousView.tail
-    lampBounce.value=previousView.bounce
+    bodywork.lamps.tail.value=previousView.tail
    }
    photo.invalidate()
    gi.film.reset()
@@ -732,12 +552,23 @@ const vapor=texture(128,(i,j)=>{
  const grain=.3+.65*n(i/27,j/27)+.28*n(i/9,j/9)+.16*n(i/4,j/4)
  return [1,1,1,grain*sm(1-Math.hypot(i-64,j-64)/64)]
 })
+// A dense puff of silt. Rounded lobes bulge out of it, lit from above.
+const lobes=(i,j)=>{
+ let sum=0
+ for(const [size,weight,seed] of [[58,.58,3],[27,.27,17],[13,.11,31],[6,.04,59]])sum+=weight*(1-abs(2*n(i/size+seed,j/size+seed)-1))
+ return sum
+}
+const billow=texture(256,(i,j)=>{
+ const h=lobes(i,j),r=Math.hypot(i-128,j-128)/128
+ const lit=max(.48,min(1,.86+.8*(h-lobes(i,j+9))+.07*(j-128)/128))
+ return [lit,lit,lit,sm((1-r)*1.25+(h-.62)*1.9)*sm((1-r)*2.2)]
+})
 import {dustDevils,groundDust,windAt} from './wind.mjs'
 const sandAmbient=new C()
 const shadeSand=sandLighting(uni,land.heights,light.shadow,sandAmbient,car.children.filter(o=>o.isSpotLight))
 const vortices=dustDevils(s,roadHeight,vapor,shadeSand)
 const driftingSand=groundDust(s,roadHeight,vapor,shadeSand)
-let dust=Array.from({length:288},()=>{let o=new T.Sprite(new T.SpriteMaterial({map:vapor,transparent:true,depthWrite:false,color:0xe9b178}));s.add(o);o.life=0;return o})
+let dust=Array.from({length:560},()=>{let o=new T.Sprite(new T.SpriteMaterial({map:billow,transparent:true,depthWrite:false,color:0xe9b178}));s.add(o);o.life=0;return o})
 let prev=0,cam=0,cy,boom=8.05,bank=0,sway=0,surge=0
 // Sample diffuse ground radiance over a cosine-weighted lower hemisphere.
 // March against the same terrain triangles used by the wheels, including behind the camera.
@@ -772,6 +603,8 @@ function sampleGround(dt,x,z,sun){
 }
 import {ruins} from './ruins.mjs'
 const district=ruins(s,roadHeight,route,n,cliffColor,wrecks)
+import {powerline} from './powerline.mjs'
+const wires=powerline(s,roadHeight,route,n)
 const contactShade=grounding(s,land.heights)
 const chassis=vehicle(roadHeight,0,compaction,(x,z)=>(1-compaction(x,z))**2*(1-channel(x,z))*(1-sm(biome(x,z)-2)),motor)
 restoreLocation(chassis)
@@ -779,8 +612,8 @@ restoreLocation(chassis)
 for(let step=0;step<5;step++)chassis.advance(.1,0,0)
 cam=chassis.yaw
 let lastSave=0,capsized=0
-try{bodywork.dust.value=max(.21,min(.91,Number(localStorage.getItem('ochre.dust'))||.21))}catch{}
-const wheelSoil=new C()
+try{bodywork.dust.value=max(.21,min(.91,Number(localStorage.getItem('ochre.dust'))||.75))}catch{}
+const wheelSoil=new C(),clay=new C(.72,.642,.6)
 try{
  const saved=JSON.parse(localStorage.getItem('ochre.sediment'))
  if(Array.isArray(saved)&&saved.length===16&&saved.every(v=>Number.isFinite(v)&&v>=0&&v<=1))
@@ -799,6 +632,7 @@ document.addEventListener('visibilitychange',()=>{
 })
 import {spray,cascades} from './spray.mjs'
 const spillSand=cascades(s,roadHeight,vapor,shadeSand)
+const plumeSoil=new C(),siltColour=new C(0xf0e4cd)
 const throwSand=spray(s,chassis,roadHeight,dust,bodywork,vapor,car,shadeSand)
 const chassisSlope=new T.Vector2(),underbody=new T.Vector4()
 const contactPoints=wheels.map(()=>new T.Vector3())
@@ -824,9 +658,9 @@ ground.onBeforeCompile=shader=>{
  vec2 axis=vec2(sin(underbody.z),cos(underbody.z));
  vec2 localCar=vec2(dot(deltaCar,vec2(axis.y,-axis.x)),dot(deltaCar,axis));
  float gap=max(0.,underbody.w+dot(localCar,chassisSlope)-elevation);
- vec2 outside=max(abs(localCar)-vec2(.55,1.64),vec2(0.));
+ vec2 outside=max(abs(localCar)-vec2(.62,1.75),vec2(0.));
  float occlusion=exp(-dot(outside,outside)*3.2-gap*2.7);
- float groundVisibility=1.-.78*occlusion;
+ float groundVisibility=1.-.66*occlusion;
  for(int i=0;i<4;i++){
   vec2 separation=terrainXZ-contactPoints[i].xy;
   vec2 footprint=vec2(dot(separation,axis),dot(separation,vec2(axis.y,-axis.x)));
@@ -835,6 +669,8 @@ ground.onBeforeCompile=shader=>{
   groundVisibility*=1.-contactPoints[i].z*(.62*exp(-d2*15.)+.27*exp(-d2*2.7));
  }
  `).replace('#include <opaque_fragment>',`
+ // Sand all around throws some light even into the deepest shade.
+ groundVisibility=mix(.24,1.,groundVisibility);
  // Occlude sky reflections as well as diffuse light under the car.
  outgoingLight*=groundVisibility;
  #include <opaque_fragment>
@@ -870,37 +706,29 @@ const wind=windAt(x,z,simulationTime*.001,storm)
 uni.windOffset.value.addScaledVector(wind,dt)
 landscape(x,z,simulationTime,tracks,chassis,wind)
 let y=chassis.y
-car.position.set(x,y+.014,z)
+// Sit the body down over the road tyres.
+car.position.set(x,y-.12,z)
 car.quaternion.copy(chassis.quaternion)
 wheels.forEach((w,i)=>{
  const tire=chassis.tires[i]
  if(tire.touch&&dt){
   const soil=biome(tire.hitX,tire.hitZ),index=Math.floor(soil)
   wheelSoil.copy(colors[index]).lerp(colors[index+1],sm(soil-index))
+  // The dried lake bed gives off a pale clay powder.
+  wheelSoil.lerp(clay,1-sm((soil-.3)/.3))
+  bodywork.lakebed.value=mix(bodywork.lakebed.value,1-sm((soil-.3)/.3),1-Math.exp(-dt*2))
+  bodywork.tint.value.lerp(wheelSoil,1-Math.exp(-dt*.25))
   collect(bodywork.depositsByWheel[i],tire,wheelSoil,abs(v)*dt)
  }
  contactPoints[i].set(tire.x,tire.z,Math.exp(-max(0,tire.y-tire.ground)*5))
  tireSlip[i].value=Math.tanh(tire.slip*.41)
  tirePlanes[i].set(tire.nx||0,tire.groundNormalY||1,tire.nz||0,deflection(tire))
- w.position.set(tire.x,tire.y+.4264-deflection(tire),tire.z)
+ w.position.set(tire.x,tire.y+wheelRadius-deflection(tire),tire.z)
  w.quaternion.copy(tire.rotation)
- car.worldToLocal(linkBottom.copy(w.position))
- linkBottom.x*=.8;linkBottom.y-=.08
- linkTop.set(linkBottom.x*.81,.82,i%2?1.54:-1.54)
- details.linkage(i,linkBottom,linkTop,chassis.steer)
- links[i].position.lerpVectors(linkBottom,linkTop,.5)
- links[i].scale.y=linkTop.distanceTo(linkBottom)
- links[i].quaternion.setFromUnitVectors(vertical,linkTop.sub(linkBottom).normalize())
 })
-car.worldToLocal(axleLeft.copy(wheels[1].position))
-car.worldToLocal(axleRight.copy(wheels[3].position))
-rearAxle.position.lerpVectors(axleLeft,axleRight,.5)
-rearAxle.quaternion.setFromUnitVectors(axleAxis,axleRight.sub(axleLeft).normalize())
 underbody.set(x,z,yaw,y)
 chassisSlope.set(sin(chassis.roll),-sin(chassis.pitch))
 if(engine&&!photo.active)engine(dt,abs(v),go*v>=0?abs(go):0)
-steeringWheel.rotation.z=chassis.steer*3.8
-details.updateMirror(simulationTime*.001,chassis.impact)
 // Trail the direction of travel during a slide, preserving the mouse offset.
 const drift=sm(abs(chassis.sideSpeed)/7)
 const trail=Math.atan2(chassis.sideSpeed,max(5,abs(v)))*.52*drift
@@ -934,10 +762,26 @@ const vibration=chassis.impact*.048+pace*.008
 c.position.set(U+vibration*sin(simulationTime*.032),eye+chassis.impact*.08+vibration*sin(simulationTime*.043),W)
 c.lookAt(x-sin(A)*4,cy+1.12+cl(abs(v)/12)*.48*chassis.pitch,z-cos(A)*4)
 if(photo.active){
+ // Open the shutter for 1/45 s and pan with the car. Its wheels turn and the
+ // ground streaks past during the exposure.
+ const moved=v*photo.moment/45
+ car.position.x-=moved*sin(yaw);car.position.z-=moved*cos(yaw)
+ for(const w of wheels){
+  w.position.x-=moved*sin(yaw);w.position.z-=moved*cos(yaw)
+  w.rotateX(-v*photo.spin/45/wheelRadius)
+ }
+ // Follow the nose, as a photographer would, so the tail smears a little more.
+ const bearing=ahead=>Math.atan2(x-ahead*sin(yaw)-U,z-ahead*cos(yaw)-W)
  c.lookAt(x,y+1.08,z)
- c.rotateY(photoPan);c.rotateX(photoTilt)
+ c.rotateOnWorldAxis(c.up,bearing(1.5+moved)-bearing(1.5))
+ c.rotateY(photoPan)
+ // Hands follow a moving car a little unevenly.
+ const tremor=min(1,abs(v)/12)*c.fov*PI/180*.0008
+ c.rotateX(photoTilt+tremor*sin(photo.moment*5.2+.6)+tremor*.4*sin(photo.moment*13))
+ bodywork.flutter.value=sin(photo.moment*7+.8)
+ c.rotateZ(-.014*min(1,abs(v)/12))
  photo.before(Math.hypot(U-x,W-z,eye-y-1.08))
-}else c.rotateZ(bank)
+}else{c.rotateZ(bank);bodywork.flutter.value=sin(simulationTime*.047)}
 t=(t+dt*(keys.KeyT?1.8:1/50))%24
 worldDetail(x,z,simulationTime*.001,uni.day.value)
 let angle=(t-6)*PI/12,e=sin(angle),day=sm((e+.14)/.24),gold=sm((e+.09)/.18)*(1-sm((e-.08)/.54))
@@ -948,33 +792,31 @@ sky.position.copy(c.position);uni.day.value=day
 vortices(x,z,simulationTime*.001,day)
 driftingSand(x,z,uni.windOffset.value,sun,day,gold,storm)
 district(x,z)
+wires(x,z,day)
 contactShade.update(x,z)
 const midday=sm((e-.56)/.44)
 const blueSky=clarity*sm((e-.04)/.28)
-uni.top.value.set('#02040c').lerp(new C('#6993ab'),day).lerp(new C('#62616a'),gold).lerp(new C('#357db8'),midday).lerp(new C("#1766ba"),blueSky)
-s.fog.color.set('#101a2d').lerp(new C('#f5e1c2'),day).lerp(new C('#f2b477'),gold).lerp(new C('#c8dcec'),midday).lerp(new C("#add5f5"),blueSky)
+uni.top.value.set('#02040c').lerp(new C('#6993ab'),day).lerp(new C('#62616a'),gold).lerp(new C('#357db8'),midday).lerp(new C("#1a7bbf"),blueSky)
+s.fog.color.set('#101a2d').lerp(new C('#f5e1c2'),day).lerp(new C('#f2b477'),gold).lerp(new C('#c8dcec'),midday).lerp(new C("#c2d9ea"),blueSky)
 s.fog.color.lerp(new C(0xc18f60).multiplyScalar(.09+.78*day),storm*.86)
-s.fog.density=.025*storm+hazeDensity*(1-.5*clarity)+gold*.00085+(1-day)*.0018
-ambient.intensity=.04+.075*max(0,moon.y)*(1-moon.dot(sun))*.5+day*.73;ambient.color.set('#839ee0').lerp(new C('#c0cde0'),day).lerp(new C('#abcbee'),midday)
+s.fog.density=.025*storm+(hazeDensity-.00208*clarity)+gold*.00085+(1-day)*.0018
+ambient.intensity=.075+.11*max(0,moon.y)*(1-moon.dot(sun))*.5+day*.92;ambient.color.set('#7f9ce6').lerp(new C('#c0cde0'),day).lerp(new C('#abcbee'),midday)
 light.color.set('#ffebcb').lerp(new C('#ffbf80'),gold).lerp(new C('#fff5e6'),midday)
 const lightsOff=photo.active&&!photoLights
 if(lightsOff){
- motionMaterials.get(red).emissiveIntensity=0
- lampBounce.value=0
+ bodywork.lamps.tail.value=0
 }else if(!photo.active||!now){
  const braking=keys.Space||go*v<-.65
- motionMaterials.get(red).emissiveIntensity=braking?2.05:.04+.84*(1-day)
- lampBounce.value=braking?1:.34*(1-day)
+ bodywork.lamps.tail.value=braking?2.05:.04+.84*(1-day)
 }
 // Match the diffuse skylight on an upward-facing patch of ground.
 sandAmbient.copy(ambient.color).multiplyScalar(ambient.intensity/PI)
 lamps.setScalar(lightsOff?0:1-day)
 roadBounce.intensity=lamps.x*4.6
 for(const lamp of car.children)if(lamp.isSpotLight){
- lamp.intensity=128*(lamp.position.x<0?lamps.x:lamps.y)
+ lamp.intensity=165*(lamp.position.x<0?lamps.x:lamps.y)
  lamp.shadow.autoUpdate=lamp.intensity>0
 }
-ranges.update(x,z)
 // Switch the shadow camera while both sources are below the twilight threshold.
 const lunar=moonStrength(day,moon,sun)
 const key=uni.keyDirection.value.copy(day<.32?moon:sun)
@@ -983,13 +825,18 @@ const direct=(1-.81*storm)*(day<.32?lunar:day*4.8)*ranges.sunlight(y+1,key)
 uni.clearSun.value.copy(light.color).multiplyScalar(direct)
 light.intensity=direct*cloudTransmission(x,y,z,key)*localSun(roadHeight,x,y+1,z,key)
 light.target.position.copy(car.position);light.position.copy(car.position).addScaledVector(key,60)
-motionMaterials.get(headlamp).emissiveIntensity=lamps.x*2.1
+shadeDistance(car.position,key,photo.active)
+bodywork.lamps.head.value=lamps.x*2.1
 sampleGround(dt,x,z,key)
 const zone=biome(x,z),k=Math.floor(zone)
 car.userData.heat=cl((motor.temperature-55)/48)
 if(!photo.active){
  const soil=colors[k].clone().lerp(colors[k+1],zone-k)
- throwSand(dt,day,soil,sun,c.position,abs(go),wind)
+ // Dry lake beds shed a pale, very fine silt that hangs in thick plumes.
+ // The road itself carries none of it.
+ const silt=sm((.64-biome(x,z))*3.1)*sm((abs(x-route(z,0))-2.6)/1.6)
+ plumeSoil.copy(soil).lerp(siltColour,.85*silt)
+ throwSand(dt,day,plumeSoil,sun,c.position,abs(go),wind,silt)
  spillSand(dt,chassis,soil)
 }
 tracks.draw()
@@ -1001,7 +848,7 @@ if(photo.active)photo.after()
 requestAnimationFrame(frame)
 }
 async function start(){
- const jobs=[sceneryReady,...materialsReady,rallyReady,coupeReady]
+ const jobs=[sceneryReady,...materialsReady,carReady,coupeReady]
  let loaded=0
  boot.stage('Loading models and textures',.22)
  await Promise.all(jobs.map(job=>job.then(()=>{

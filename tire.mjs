@@ -1,3 +1,5 @@
+// Visible radius. The physics wheel is larger to clear rough ground.
+export const wheelRadius=.38
 export function deflection(tire){
  return tire.touch ? Math.min(.044,.029*tire.load) : 0
 }
@@ -12,9 +14,9 @@ export function deformRubber(shader,plane,slip){
   if(contactPlane.w>0.){
    vec3 axis=vec3(dot(modelMatrix[0].xyz,contactPlane.xyz),dot(modelMatrix[1].xyz,contactPlane.xyz),dot(modelMatrix[2].xyz,contactPlane.xyz));
    float below=-dot(position,axis);
-   float radius=.4264-contactPlane.w;
+   float radius=${wheelRadius}-contactPlane.w;
    float patchWeight=smoothstep(radius-.155,radius,below);
-   float wall=smoothstep(.285,.39,length(position.yz))*(1.-smoothstep(.45,.515,length(position.yz)));
+   float wall=smoothstep(.212,.29,length(position.yz))*(1.-smoothstep(.335,.376,length(position.yz)));
    transformed.x+=patchWeight*(sign(position.x)*wall*min(.048,.64*contactPlane.w)-.019*tireSlip);
    float bite=max(0.,-dot(transformed,axis)-radius);
    transformed+=axis*bite/dot(axis,axis);

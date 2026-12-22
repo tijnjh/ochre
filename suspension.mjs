@@ -1,6 +1,7 @@
 import {World,Body,Box,Vec3,Heightfield,RaycastVehicle} from 'cannon-es'
 const {abs,min,max,exp,atan2,sin,cos}=Math
 const dt=1/120, grid=160/48, radius=.4264, cg=.70
+const halfTrack=.92, halfBase=1.373
 export function vehicle(terrain,heading=0,compaction=()=>0,softness=()=>0,motor=null){
  const world=new World({gravity:new Vec3(0,-9.81,0)})
  // The only solid contacts here are chassis vs. terrain. Cannon's default
@@ -12,7 +13,7 @@ export function vehicle(terrain,heading=0,compaction=()=>0,softness=()=>0,motor=
  rigid.addShape(new Box(new Vec3(.78,.32,1.24)),new Vec3(0,1.365-cg,.31))
  const drive=new RaycastVehicle({chassisBody:rigid,indexRightAxis:0,indexUpAxis:1,indexForwardAxis:2})
  // Static sag is .12 m at quarter load, keeping the loaded spring length at .36 m.
- for(const u of [-.87,.87])for(const l of [-1.62,1.62]){
+ for(const u of [-halfTrack,halfTrack])for(const l of [-halfBase,halfBase]){
   drive.addWheel({radius,directionLocal:new Vec3(0,-1,0),axleLocal:new Vec3(-1,0,0),
    chassisConnectionPointLocal:new Vec3(u,.7864-cg,l),suspensionRestLength:.48,
    suspensionStiffness:20.4375,dampingCompression:2.15,dampingRelaxation:2.85,
@@ -160,8 +161,8 @@ export function vehicle(terrain,heading=0,compaction=()=>0,softness=()=>0,motor=
  let safe
  state.reset=(x=0,z=0,yaw=heading)=>{
   const along=(u,l)=>terrain(x+cos(yaw)*u+sin(yaw)*l,z-sin(yaw)*u+cos(yaw)*l)
-  const pitch=Math.atan((along(0,-1.62)-along(0,1.62))/3.24)
-  const roll=Math.atan((along(.87,0)-along(-.87,0))/1.74)
+  const pitch=Math.atan((along(0,-halfBase)-along(0,halfBase))/(2*halfBase))
+  const roll=Math.atan((along(halfTrack,0)-along(-halfTrack,0))/(2*halfTrack))
   rigid.quaternion.setFromEuler(pitch,yaw,roll,'YXZ')
   rigid.position.set(x,terrain(x,z)+cg+.08,z)
   safe=[x,z,yaw]

@@ -100,6 +100,27 @@ export function mount(scene, material) {
     }
   }
 
+  // Height of the visible triangle, including the fine relief near the car.
+  function surface(x, z) {
+    const X = Math.round(x / width),
+      Z = Math.round(z / width),
+      mesh = tiles.get(X + ',' + Z)
+    if (!mesh) return vertexHeight(x, z)
+    const p = mesh.geometry.attributes.position,
+      row = Math.round(Math.sqrt(p.count)),
+      N = row - 1
+    const u = ((x - X * width) / width + 0.5) * N,
+      v = ((z - Z * width) / width + 0.5) * N
+    const i = Math.min(N - 1, Math.floor(u)),
+      j = Math.min(N - 1, Math.floor(v)),
+      a = u - i,
+      b = v - j,
+      at = (di, dj) => p.getY((j + dj) * row + i + di)
+    return a + b <= 1
+      ? at(0, 0) * (1 - a - b) + at(1, 0) * a + at(0, 1) * b
+      : at(1, 1) * (a + b - 1) + at(1, 0) * (1 - b) + at(0, 1) * (1 - a)
+  }
+
   function dispose() {
     for (const [key, mesh] of tiles) remove(key, mesh)
     field.texture.dispose()
@@ -111,6 +132,7 @@ export function mount(scene, material) {
     update,
     dispose,
     forEachNearby,
+    surface,
     get revision() {
       return revision
     },

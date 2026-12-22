@@ -1,5 +1,7 @@
 import {catchment,suitability} from './habitat.mjs'
 import * as T from 'three'
+import {mergeVertices} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import {farLayer} from './far-shadow.mjs'
 const {cos,sin,PI,floor,max,min}=Math
 const TAU=2*PI,V=T.Vector3
 function randomAt(x,z,s){
@@ -48,7 +50,7 @@ function plant(kind,seed){
    return
   }
   const shrub=kind!=='yucca'
-  if(shrub){width*=.42+.41*rand();reach*=.64+.47*rand()}
+  if(shrub){width*=.24+.25*rand();reach*=.64+.47*rand()}
   const mid=base.clone().addScaledVector(out,reach*.38);mid.y+=rise*.63+bend
   const tip=base.clone().addScaledVector(out,reach);tip.y+=rise
   let a=mid.clone().addScaledVector(side,width),b=mid.clone().addScaledVector(side,-width)
@@ -67,19 +69,19 @@ function plant(kind,seed){
  }
  if(kind==='grass'||kind==='yucca'){
   const yucca=kind==='yucca'
-  const blades=yucca?53:18+floor(rand()*33)
+  const blades=yucca?53:46+floor(rand()*46)
   const spread=yucca?1:.5+rand()*.95
   const lean=yucca?0:(rand()-.5)*.8
   for(let i=0;i<blades;i++){
    const a=i*2.39996+rand()*.16,k=rand(),r=yucca?.065:k*.21*spread
-   const color=yucca?(k>.78?0xb78a45:rand()<.5?0x7b863f:0x9ca665):(rand()<.55?0xd9ae63:0xb58748)
-   leaf(new V(r*cos(a),-.03,r*sin(a)),a+lean,(1-k)*(yucca?.88:.38)+rand()*.15+.04,k*(yucca?.65:spread*(.18+.29*rand())),yucca?.039:.005+.005*rand(),color,k*.135)
+   const color=yucca?(k>.78?0xb78a45:rand()<.5?0x7b863f:0x9ca665):(rand()<.45?0xd8bd84:rand()<.6?0xb99a62:0x8f7a55)
+   leaf(new V(r*cos(a),-.03,r*sin(a)),a+lean,(1-k)*(yucca?.88:.38)+rand()*.15+.04,k*(yucca?.65:spread*(.18+.29*rand())),yucca?.034:.0026+.0026*rand(),color,k*.135)
   }
   if(!yucca){
    // Loose straw and short shoots fringe the taller crown.
-   for(let j=0;j<16;j++){
+   for(let j=0;j<26;j++){
     const a=rand()*TAU,r=(.12+.31*rand())*spread
-    leaf(new V(r*cos(a),-.014,r*sin(a)),a+rand()-.5,.04+.08*rand(),.04+.15*rand(),.005,0xb79157,.03)
+    leaf(new V(r*cos(a),-.014,r*sin(a)),a+rand()-.5,.04+.08*rand(),.04+.15*rand(),.003,0xb79157,.03)
    }
   }
   if(yucca&&seed%2){
@@ -92,7 +94,7 @@ function plant(kind,seed){
    const a=rand()*TAU,r=.19+rand()*.36
    const start=new V(0,-.055,0),joint=new V(r*cos(a)*.5,.18+rand()*.19,r*sin(a)*.5)
    const end=new V(r*cos(a),joint.y+.035+rand()*.25,r*sin(a))
-   if(!bare)for(let k=0;k<8;k++){
+   if(!bare)for(let k=0;k<16;k++){
     const th=k*2.4+a
     leaf(joint.clone().lerp(end,rand()),th,rand()*.17,.08+rand()*.17,.045,k%2?0x92975a:0x70723b,.036)
    }
@@ -102,7 +104,7 @@ function plant(kind,seed){
     const th=a+rand()*3-1.5
     const tip=end.clone().add(new V(cos(th)*.16,rand()*.24,sin(th)*.16))
     stem(end,tip,.008,.002,0xb39767,3)
-    if(!bare)for(let k=0;k<6;k++){
+    if(!bare)for(let k=0;k<14;k++){
      const origin=end.clone().lerp(tip,rand())
      const c=rand()<.35?0xbdae65:rand()<.5?0x747c47:0x8d995d
      leaf(origin,rand()*TAU,rand()*.135,.065+rand()*.108,.04,c,.014)
@@ -115,23 +117,23 @@ function plant(kind,seed){
  return g
 }
 function rock(seed){
- const g=new T.DodecahedronGeometry(1,seed<20?1:2),p=g.attributes.position
+ // Weld the sphere first so normals stay smooth across shared edges.
+ const ball=new T.IcosahedronGeometry(1,seed<10?1:seed<20?2:5);ball.deleteAttribute('uv');ball.deleteAttribute('normal')
+ const g=mergeVertices(ball),p=g.attributes.position,v=new V()
+ // Chop with a few random planes for broken faces, then roughen them.
+ const cuts=Array.from({length:15},(_,k)=>({
+  n:new V(randomAt(seed,k,1)-.5,(randomAt(seed,k,2)-.5)*.9,randomAt(seed,k,3)-.5).normalize(),d:.5+.32*randomAt(seed,k,4)}))
  for(let i=0;i<p.count;i++){
-  const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
-  let r=.89+.16*sin(4*x+seed)*cos(5*z+2*y)+.12*sin(7*y+3*z)
-  p.setXYZ(i,x*r+y*.14,y*r*.61,z*r*.76)
+  v.fromBufferAttribute(p,i)
+  for(const {n,d} of cuts){const over=v.dot(n)-d;if(over>0)v.addScaledVector(n,-.9*over)}
+  const {x,y,z}=v
+  const r=1+.05*sin(4*x+seed)*cos(5*z+2*y)+.028*sin(13*x+7*y+seed)*sin(11*z-5*y)+.014*sin(29*y+17*x)*sin(23*z+seed)
+  p.setXYZ(i,x*r+y*.14,y*r*.66,z*r*.8)
  }
- // Blend worn faces toward the ellipsoid normal, retaining chipped edges.
  g.computeVertexNormals()
- const normal=g.attributes.normal,face=new V(),rounded=new V()
- for(let i=0;i<p.count;i++){
-  rounded.set(p.getX(i),p.getY(i)/.3721,p.getZ(i)/.5776).normalize()
-  face.fromBufferAttribute(normal,i).lerp(rounded,.58).normalize()
-  normal.setXYZ(i,face.x,face.y,face.z)
- }
  return g
 }
-export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
+export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0,rockMap,surface=height){
  const drainage=catchment(height)
  const path={value:null},trackOrigin={value:null},span={value:0},vehicle={value:new T.Vector4()},wind={value:0},gust={value:new T.Vector2()},dummy=new T.Object3D(),color=new T.Color(),groups=[]
  const foliage=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.93,vertexColors:true})
@@ -163,27 +165,36 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
   transformed.xz+=lean*max(0.,position.y)*(1.-bend)*(.029+.013*sin(phase)+.007*sin(phase*2.86));
   `)
  }
- const lava=new T.Color(0x474346)
+ const lava=new T.Color(0x474346),clod=new T.Color(0xd8c6a4)
  const stone=new T.MeshStandardMaterial({roughness:1})
+ const rockTexture={value:rockMap}
  stone.onBeforeCompile=shader=>{
-  shader.vertexShader='varying vec3 rockCoord;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nrockCoord=position;')
-  shader.fragmentShader='varying vec3 rockCoord;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+  shader.uniforms.rockTexture=rockTexture
+  shader.vertexShader='varying vec3 rockCoord,rockFace;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nrockCoord=position;rockFace=normal;')
+  shader.fragmentShader='uniform sampler2D rockTexture;varying vec3 rockCoord,rockFace;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
    #include <color_fragment>
    vec3 q=rockCoord*vec3(9.,19.,8.);
    float seam=sin(q.y+1.4*sin(q.x)+.8*sin(q.z));
    vec3 cell=floor(rockCoord*85.);
    float grit=fract(sin(dot(cell,vec3(12.99,78.23,31.8)))*43758.54);
    float nearDetail=1.-smoothstep(.007,.03,length(fwidth(rockCoord)));
-   diffuseColor.rgb*=.91+.105*seam+.29*(grit-.5)*nearDetail;
+   diffuseColor.rgb*=.95+.05*seam+.2*(grit-.5)*nearDetail;
+   vec3 side=pow(abs(rockFace),vec3(4.));side/=dot(side,vec3(1.));
+   vec3 skin=texture2D(rockTexture,rockCoord.yz*.83).rgb*side.x+texture2D(rockTexture,rockCoord.xz*.83).rgb*side.y+texture2D(rockTexture,rockCoord.xy*.83).rgb*side.z;
+   diffuseColor.rgb*=pow(skin/.24,vec3(1.45));
+   // Blown sand rests on the flat tops and packs around the base.
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.31,.18),.22*smoothstep(.55,.95,rockFace.y)*smoothstep(.2,.32,skin.g)+.4*(1.-smoothstep(-.25,.12,rockCoord.y)));
   `)
  }
  function scatter(kind,spacing,radius,variants,scale,prob,seed){
-  const rocky=kind==='stone'
+  const rocky=kind==='stone',tiny=spacing<.3
   const capacity=Math.ceil((radius*2/spacing+3)**2/variants*.72)
   const meshes=Array.from({length:variants},(_,i)=>{
    const m=new T.InstancedMesh(rocky?rock(seed+i):plant(kind,seed+i),rocky?stone:foliage,capacity)
    m.userData.footprint=rocky?1.57:kind==='grass'?.43:.83
    m.userData.rock=rocky
+   // The smallest stones end before the coarse shadow map takes over.
+   if(radius>30)m.layers.enable(farLayer)
    m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;m.count=0;scene.add(m);return m
   })
   let lastX,lastZ
@@ -196,7 +207,7 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
     const hash=k=>randomAt(i,j,seed*31+k)
     const x=(i+hash(0))*spacing,z=(j+hash(1))*spacing
     const dist=Math.hypot(x-cx,z-cz)
-    if(dist>radius)continue
+    if(dist>radius||tiny&&hash(2)>prob)continue
     const verge=Math.abs(shoulder(x,z))
     if(verge<4.6&&(!rocky||spacing>1||hash(8)>.06))continue
     const density=kind==='grass'
@@ -207,25 +218,25 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
     // pockets and banks instead of appearing as dots across open dunes.
     const dune=1-T.MathUtils.smoothstep(Math.abs(b-1),.18,.88)
     const pocket=T.MathUtils.smoothstep(density,.32,.76)
-    const stoneCover=1.35*channel(x,z)+(verge<6.4?1.12:.062+1.06*pocket)*(1-.91*dune)
+    const stoneCover=1.35*channel(x,z)+(verge<6.4?.1+.95*pocket*pocket:.062+1.06*pocket)*(1-.91*dune)
     const basalt=T.MathUtils.smoothstep(b,2.85,3.65)
-    const pan=1-T.MathUtils.smoothstep(b,.18,.52)
-    const cover=rocky?stoneCover*(1+.65*basalt)*(1-.96*pan):suitability(kind,b,drainage.sample(x,z),density)
+    const pan=(tiny?.88:1)*(1-T.MathUtils.smoothstep(b,.42,.68))
+    const cover=rocky?stoneCover*(1+.65*basalt)*(1-pan):suitability(kind,b,drainage.sample(x,z),density)
     const colony=rocky?1:(.14+1.15*pocket)*(1-.9*dune)
     if(hash(2)>=prob*cover*colony)continue
     const m=meshes[floor(hash(3)*variants)]
     if(m.count>=capacity)continue
-    const size=scale*(rocky&&spacing>1?1+.42*basalt:1)*(.44+hash(4)**2*1.04)*min(1,(radius-dist)/(radius*.24))
-    const y=height(x,z)
+    const size=scale*(rocky&&spacing>1?1+.42*basalt:1)*(rocky?.3+hash(4)**4*1.5:.44+hash(4)**2*1.04)*min(1,(radius-dist)/(radius*.24))
+    const y=(tiny?surface:height)(x,z)
     if(!rocky||spacing>1){
      const grade=Math.hypot(height(x+1,z)-y,height(x,z+1)-y)
      if(grade>(rocky?.56:.4))continue
     }
-    dummy.position.set(x,y-size*(rocky?.26+.29*hash(11):.029),z)
+    dummy.position.set(x,y-size*(tiny?.1+.3*hash(11):rocky?.32+.36*hash(11):.029),z)
     dummy.rotation.set(rocky?hash(6)*.5:.02,TAU*hash(5),rocky?.26*hash(7):.35*(hash(6)-.42))
     dummy.scale.set(size*(.76+.48*hash(12)),size*(.68+hash(8)*.68),size)
     dummy.updateMatrix()
-    if(rocky)color.set(hash(9)<.33?0xb38a69:0x805b43).lerp(lava,basalt).multiplyScalar(.73+hash(6)*.47)
+    if(rocky)color.set(hash(9)<.33?0xc6a688:0x987860).lerp(lava,basalt).lerp(clod,tiny?1-T.MathUtils.smoothstep(b,.42,.68):0).multiplyScalar(.73+hash(6)*.47)
     else color.set(0xffffff).lerp(new T.Color(0xf3b670),hash(9)*.74).multiplyScalar(.67+hash(6)*.65)
     m.setColorAt(m.count,color);m.setMatrixAt(m.count++,dummy.matrix)
    }
@@ -235,6 +246,7 @@ export function desertFlora(scene,height,n,biome,shoulder,channel=()=>0){
    }
   })
  }
+ scatter('stone',.2,19,3,.024,.8,5)
  scatter('stone',.53,30,4,.082,.64,10)
  scatter('stone',2.45,99,3,.32,.49,20)
  scatter('stone',10,195,3,.78,.32,30)

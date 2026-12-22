@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {farLayer} from './far-shadow.mjs'
 
 // Reuse a few draw calls for the entire streamed district.
 export function ruins(scene,height,route,noise,stoneMap,wrecks=[]){
@@ -22,7 +23,7 @@ export function ruins(scene,height,route,noise,stoneMap,wrecks=[]){
  const batches=shapes.map(g=>{
   const mesh=new T.InstancedMesh(g,rubble,512)
   mesh.name='Talus';mesh.userData.rock=true;mesh.userData.footprint=1.44
-  mesh.count=0;mesh.castShadow=mesh.receiveShadow=true;mesh.frustumCulled=false
+  mesh.count=0;mesh.castShadow=mesh.receiveShadow=true;mesh.layers.enable(farLayer);mesh.frustumCulled=false
   scene.add(mesh);return mesh
  })
  const shells=[]
@@ -52,7 +53,7 @@ export function ruins(scene,height,route,noise,stoneMap,wrecks=[]){
      const [g,m]=wrecks[Math.floor(seed*wrecks.length)%wrecks.length]
      let shell=shells[shellIndex++]
      if(!shell){
-      shell=new T.Mesh(g,m);shell.name='Salvage';shell.castShadow=shell.receiveShadow=true
+      shell=new T.Mesh(g,m);shell.name='Salvage';shell.castShadow=shell.receiveShadow=true;shell.layers.enable(farLayer)
       shells.push(shell);scene.add(shell)
      }
      shell.visible=true;shell.geometry=g;shell.material=m

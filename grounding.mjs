@@ -32,6 +32,8 @@ export function grounding(scene,heights){
  function stamp(x,z,r,opacity,drift=false){
   const u=(x-origin.x)*scale+size*.5-.5,v=(z-origin.y)*scale+size*.5-.5
   const radius=Math.max(1.15,r*scale),inv=1/(radius*radius)
+  // A pebble smaller than a texel shades only its share of it.
+  opacity*=Math.min(1,(r*scale)**2*inv)
   // Red is contact shade. Green is a low sand bank tapering along the
   // prevailing wind (+X, +Z), with a short lip on the windward side.
   const extent=drift?radius*2.35:radius

@@ -31,7 +31,7 @@ const tick=()=>plumeStep(1/60,.8,new T.Color(0xe1bf90),new T.Vector3(0,1,0),new 
 for(let i=0;i<30;i++)tick()
 const smoke=scene.children.slice(sprayStart).filter(o=>o.isSprite&&o.visible&&o.material.opacity>0)
 assert(smoke.length>0)
-assert(smoke.every(o=>o.position.z>3))
+assert(smoke.every(o=>o.position.z>2.4))
 for(let i=0;i<240;i++){body.advance(1/60,1,.1);tick()}
 assert(dust.some(o=>o.visible))
 assert(dust.every(o=>!o.visible||Number.isFinite(o.position.y+o.material.opacity)))

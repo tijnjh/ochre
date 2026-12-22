@@ -23,13 +23,15 @@ vec3 surfaceNormal(vec2 uv,vec3 p){
 }
 `
 const trace=common+`
+// Re-rolled for every exposure of a still, so that the pattern averages out.
+uniform vec2 reroll;
 void main(){
  vec2 uv=(floor(st*size)+.5)/size;
  vec3 p=positionAt(uv);
  if(p.z < -95.){gl_FragColor=vec4(0.);return;}
  vec3 normalView=surfaceNormal(uv,p);
  float radius=min(.32,3.8/(-p.z*invProjection[1][1]))*size.y;
- float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+ float noise=fract(52.982*fract(dot(gl_FragCoord.xy+reroll,vec2(.06711056,.00583715))));
  vec3 indirect=vec3(0.);
  float occlusion=0.;
  for(int i=0;i<8;i++){
@@ -91,7 +93,7 @@ void main(){
   base=base*(1.-min(.74,gi.a*1.12))+gi.rgb*albedo*1.65;
  }
  float distanceToEye=-p.z;
- float blur=(smoothstep(19.,145.,distanceToEye)*1.48+1.6*(1.-smoothstep(1.,4.1,distanceToEye)))*min(1.7,size.y/800.);
+ float blur=(smoothstep(40.,260.,distanceToEye)*.45+1.6*(1.-smoothstep(1.,4.1,distanceToEye)))*min(1.7,size.y/800.);
  if(distanceToEye>1500.)blur*=exposureState.z;
  if(blur>.1){
   vec3 accum=base;float totalBlur=1.;
@@ -128,7 +130,7 @@ void main(){
     vec3 local=(bodyInverse*vec4(pos,1.)).xyz;
     float forward=-local.z-2.7;
     if(forward>.05&&forward<65.){
-     vec2 cone=vec2(.74+.047*forward,.86-.088*forward);
+     vec2 cone=vec2(.74+.047*forward,.86-.05*forward);
      vec2 uv=(local.xy-cone)/(.877*forward);
      vec2 other=(local.xy-vec2(-cone.x,cone.y))/(.877*forward);
      float power=lamps.y*textureLod(beamMap,uv*.5+.5,0.).r;
@@ -193,10 +195,10 @@ void main(){
 export function createGI(renderer,camera,heights,windOffset,beamMap,lamps){
  let enabled=true
  const supported=renderer.extensions.has('EXT_color_buffer_float')
- const full=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1),samples:Math.min(2,renderer.capabilities.maxSamples)})
+ const full=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1),samples:Math.min(4,renderer.capabilities.maxSamples)})
  const half=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter})
  const size=new T.Vector2(),halfSize=new T.Vector2()
- const uniforms={beamMap:{value:beamMap},lamps:{value:lamps},windOffset,stormCenter:{value:new T.Vector2()},sandStorm:{value:0},solar:{value:new T.Vector3()},groundGrid:{value:heights},eyeWorld:{value:camera.matrixWorld},bodyInverse:{value:new T.Matrix4()},indirectOn:{value:true},exposureState:{value:new T.Vector3()},size:{value:size},halfSize:{value:halfSize},beauty:{value:full.texture},depthMap:{value:full.depthTexture},bounce:{value:half.texture},invProjection:{value:camera.projectionMatrixInverse}}
+ const uniforms={reroll:{value:new T.Vector2()},beamMap:{value:beamMap},lamps:{value:lamps},windOffset,stormCenter:{value:new T.Vector2()},sandStorm:{value:0},solar:{value:new T.Vector3()},groundGrid:{value:heights},eyeWorld:{value:camera.matrixWorld},bodyInverse:{value:new T.Matrix4()},indirectOn:{value:true},exposureState:{value:new T.Vector3()},size:{value:size},halfSize:{value:halfSize},beauty:{value:full.texture},depthMap:{value:full.depthTexture},bounce:{value:half.texture},invProjection:{value:camera.projectionMatrixInverse}}
  function pass(fragmentShader){
   return new FullScreenQuad(new T.ShaderMaterial({uniforms,fragmentShader,depthTest:false,depthWrite:false,
    vertexShader:'varying vec2 st; void main(){st=uv; gl_Position=vec4(position.xy,0.,1.);}'}))
@@ -209,6 +211,8 @@ export function createGI(renderer,camera,heights,windOffset,beamMap,lamps){
   toggle(){enabled=!enabled},
   render(scene,time,speed,day,sun,car,front){
    uniforms.stormCenter.value.fromArray(front)
+   if(film.exposing)uniforms.reroll.value.set(Math.floor(Math.random()*512),Math.floor(Math.random()*512))
+   else uniforms.reroll.value.set(0,0)
    uniforms.sandStorm.value=car.userData.storm||0
    uniforms.exposureState.value.set(time,speed,day);uniforms.indirectOn.value=enabled
    if(!supported){renderer.render(scene,camera);return}

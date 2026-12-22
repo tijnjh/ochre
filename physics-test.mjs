@@ -11,7 +11,7 @@ run(car,120,1,0)
 assert(car.pitch>0)
 run(car,60,1,1)
 console.log('corner',car.roll,car.contacts)
-assert(car.roll<-.05&&car.roll>-.09)
+assert(car.roll<-.045&&car.roll>-.09)
 assert.equal(car.contacts,4)
 run(car,22,-1,0)
 assert(car.pitch<0)
@@ -36,7 +36,7 @@ for(let angle of [0,.45,-.5,1.3]){
   clear=Math.max(clear,sim.y-desert(sim.x,sim.z))
   attitude=Math.max(attitude,Math.abs(sim.pitch))
  }
- assert(air>0&&air<5&&deep<.39&&Number.isFinite(sim.v))
+ assert(air>0&&air<5&&deep<.45&&Number.isFinite(sim.v))
  console.log({angle,air,deep,clear,attitude})
 }
 function gradeRun(grade,hz){

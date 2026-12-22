@@ -1,14 +1,14 @@
 import * as T from 'three'
+import {farLayer} from './far-shadow.mjs'
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 import rocks from './mats/rocks.glb'
-import bushes from './mats/rooibos.glb'
 
 export async function field(scene,height,route,shoulder,hash,iron,campSite,biome){
  const loader=new GLTFLoader()
- const models=await Promise.all([rocks,bushes].map(bytes=>loader.parseAsync(bytes.buffer,'')))
+ const models=await Promise.all([rocks].map(bytes=>loader.parseAsync(bytes.buffer,'')))
  const patches=models.map(({scene:root},kind)=>{
   root.updateMatrixWorld(true)
-  const source=root.children[kind?2:0],bounds=new T.Box3().setFromObject(source)
+  const source=root.children[0],bounds=new T.Box3().setFromObject(source)
   const center=bounds.getCenter(new T.Vector3()),size=bounds.getSize(new T.Vector3())
   center.y=bounds.min.y
   const parts=[]
@@ -20,20 +20,9 @@ export async function field(scene,height,route,shoulder,hash,iron,campSite,biome
    const mat=o.material
    mat.side=T.DoubleSide
    if(mat.transparent){mat.transparent=false;mat.alphaTest=.44}
-   mat.color.multiply(new T.Color(kind?0xeed7a2:0xe6c19a))
-   if(kind){
-    // Retain narrow twig silhouettes as the alpha texture loses detail.
-    if(mat.alphaTest)mat.alphaTest=.31
-    mat.normalScale.setScalar(.52)
-    mat.onBeforeCompile=shader=>{
-     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
-      #include <map_fragment>
-      diffuseColor.rgb=sqrt(max(diffuseColor.rgb,vec3(0.)))*vec3(.71,.57,.34);
-     `)
-    }
-   }
+   mat.color.multiply(new T.Color(0xb9a184))
    const mesh=new T.InstancedMesh(geometry,mat,121)
-   mesh.receiveShadow=mesh.castShadow=true
+   mesh.receiveShadow=mesh.castShadow=true;mesh.layers.enable(farLayer)
    mesh.userData.footprint=.68;mesh.userData.rock=!kind
    scene.add(mesh);parts.push(mesh)
   })
@@ -52,7 +41,7 @@ export async function field(scene,height,route,shoulder,hash,iron,campSite,biome
  const timber=new T.MeshStandardMaterial({color:0x634331})
  const camp=new T.Group()
  function item(g,m,x,y,z){
-  const o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;camp.add(o);return o
+  const o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;o.layers.enable(farLayer);camp.add(o);return o
  }
  // Cut each rail between its actual attachment points on the leaning posts.
  const posts=[],rails=[]
@@ -99,7 +88,7 @@ export async function field(scene,height,route,shoulder,hash,iron,campSite,biome
  for(const x of [-.048,.048])for(const z of [-.05,.05])limbs.push(segment(x,.017,z,.047,.012,.014))
  scene.add(lizard)
  let burrow,escape=0
- const insects=new T.InstancedMesh(new T.SphereGeometry(.009,4,3),new T.MeshBasicMaterial({color:0x302c25}),32)
+ const insects=new T.InstancedMesh(new T.SphereGeometry(.0035,4,3),new T.MeshBasicMaterial({color:0x302c25}),32)
  scene.add(insects)
  let cell='',last=''
  return (x,z,time,day)=>{
@@ -144,11 +133,14 @@ export async function field(scene,height,route,shoulder,hash,iron,campSite,biome
    for(let i=a-5;i<=a+5;i++)for(let j=b-5;j<=b+5;j++)for(let l=0;l<10;l++){
     const u=i*3+3*hash(i+l*19,j),w=j*3+3*hash(i,j+l*23),r=.007+.042*hash(i+l,j-l)**4
     const verge=Math.abs(shoulder(u,w))
-    if(verge<3.48&&hash(i+l+51,j)<.94)continue
+    if(verge<3.48&&hash(i+l+51,j)<.94||hash(Math.floor(u/1.7)+9,Math.floor(w/1.7))<.6||biome(u,w)<.55)continue
     dummy.position.set(u,height(u,w),w);dummy.scale.set(r,r*(.38+.48*hash(j,l)),r*(.78+.95*hash(i+l,j+5)));dummy.rotation.set(.35*hash(i,l),u,0);dummy.updateMatrix()
     grit.setMatrixAt(k,dummy.matrix);grit.setColorAt(k++,new T.Color(0xa08263).multiplyScalar(.42+hash(i+l,j)))
    }
-   grit.count=k;grit.instanceMatrix.needsUpdate=grit.instanceColor.needsUpdate=true;grit.computeBoundingSphere()
+   grit.count=k;grit.instanceMatrix.needsUpdate=true
+   // The colours only exist once a stone has been placed.
+   if(grit.instanceColor)grit.instanceColor.needsUpdate=true
+   grit.computeBoundingSphere()
   }
   const den=Math.round((z+17)/64)
   if(den!==burrow){burrow=den;escape=0}

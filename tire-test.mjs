@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import {ShaderLib,Vector4} from 'three'
-import {deflection,deformRubber} from './tire.mjs'
+import {deflection,deformRubber,wheelRadius} from './tire.mjs'
 const loaded={touch:true,load:1}
 const heavy={...loaded,load:1.65}
 assert.equal(deflection({...heavy,touch:false}),0)
 assert(deflection(loaded)>deflection({...loaded,load:.3}))
 assert(deflection(heavy)>deflection(loaded))
-assert(.4264-deflection(heavy)>.288*.82)
+assert(wheelRadius-deflection(heavy)>.23)
 assert.equal(deflection(heavy),.044)
 for(const material of [ShaderLib.standard,ShaderLib.depth]){
  const shader={...material,uniforms:{}}

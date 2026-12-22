@@ -84,6 +84,7 @@ export function sandLighting(uni,heights,shadow,ambient,beams){
    shader.vertexShader=vary+'uniform mat4 sandMatrix;\n'+shader.vertexShader
    shader.fragmentShader=vary+`
     uniform highp sampler2DShadow sandDepth;
+    ${material.isSpriteMaterial?'uniform mat4 sandMatrix;':''}
     uniform vec3 clearSun;
     uniform vec3 sandAmbient;
     uniform mat4 sandLeft,sandRight;
@@ -101,7 +102,16 @@ export function sandLighting(uni,heights,shadow,ambient,beams){
     float visibility=ridgeLight;
     if(all(greaterThan(sandCoord,vec3(0.)))&&all(lessThan(sandCoord,vec3(1.)))){
      float edge=max(abs(sandCoord.x-.5),abs(sandCoord.y-.5));
-     float shade=texture(sandDepth,sandCoord-vec3(0.,0.,.00024));
+     ${material.isSpriteMaterial?`// A puff has depth and scatters light within itself. Gather shade
+     // through that volume, or hard shadows slice the flat sprite into strips.
+     float shade=0.;
+     for(int i=0;i<16;i++){
+      float k=(float(i)+.5)/16.,a=2.4*float(i),up=1.-2.*k;
+      vec3 away=vec3(cos(a)*sqrt(1.-up*up),up,sin(a)*sqrt(1.-up*up))*1.25*fract(k*6.18+.3);
+      shade+=.0625*texture(sandDepth,(sandMatrix*vec4(sandWorld+away,1.)).xyz-vec3(0.,0.,.00024));
+     }
+     // Light bounces from grain to grain, so shade never goes deep in a cloud.
+     shade=.5+.5*shade;`:'float shade=texture(sandDepth,sandCoord-vec3(0.,0.,.00024));'}
      visibility*=mix(shade,1.,smoothstep(.44,.5,edge));
     }
     vec3 lighting=.78*sandAmbient+.165*clearSun*visibility;

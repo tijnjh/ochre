@@ -44,7 +44,7 @@ export function sandTracks(renderer,material,body){
    float phase=imprint.y/.176+across*.86+step(0.,x)*.43;
    float lug=1.-smoothstep(.19,.34,abs(fract(phase)-.5));
    float gaps=smoothstep(.018,.062,abs(across-.267))*smoothstep(.005,.048,across);
-   float tread=mix(.24+.76*lug*gaps,.73+.16*grain,max(slide,step(100.,span)));
+   float tread=mix(.45+.55*lug*gaps,.73+.16*grain,max(slide,step(100.,span)));
    float ridge=1.-smoothstep(.0,.195,abs(across-.572+(clumps-.5)*.095));
    ridge*=.43+.4*grain+.5*slide+.31*sign(x)*imprint.z;
    gl_FragColor=vec4(band*tread,ridge,band*.77+ridge*.25,1.)*imprint.w;
@@ -92,11 +92,12 @@ export function sandTracks(renderer,material,body){
    float fade=1.-smoothstep(.39,.496,max(abs(trackUV.x-.5),abs(trackUV.y-.5)));
    vec2 outer=(terrainXZ-farCenter)/${farSpan.toFixed(1)};
    vec3 trail=texture2D(oldTracks,outer+.5).rgb;
-   trail.r=trail.b*.72;
+   // Its coarse texels thin out the print. Match the near map where they meet.
+   trail.b=min(1.,trail.b*1.45);trail.r=trail.b*.72;
    trail*=1.-smoothstep(.28,.49,length(outer));
    vec3 mark=mix(trail,texture2D(trackMap,trackUV).rgb,fade);
    // Use the terrain blend at each tread pixel, even across a single tire.
-   float looseGround=(1.-bedrock)*(1.-asphalt)*(1.-.6*road)*(1.-.65*corridor);
+   float looseGround=(1.-bedrock)*(1.-asphalt)*(1.-.6*road)*(1.-.3*corridor);
    float rubble=max(gravel,talus);
    float imprint=looseGround*mix(1.,.18,rubble)+.38*shoulderRock+.11*asphalt;
    float rutDepth=looseGround*looseGround*mix(1.,.045,rubble);
@@ -108,7 +109,17 @@ export function sandTracks(renderer,material,body){
    vec3 r1=cross(py,normal),r2=cross(normal,px);
    float det=dot(px,r1);
    normal=normalize(normal-sign(det)*(slope.x*r1+slope.y*r2)/max(abs(det),.0000001));
-   diffuseColor.rgb+=diffuseColor.rgb*imprint*dot(mark,vec3(-.36,.18,-.16));
+   diffuseColor.rgb+=diffuseColor.rgb*imprint*dot(mark,vec3(-.24,.18,-.12));
+   // A wheel breaks the dried crust. The cracks fill with crumbs and pale powder.
+   float crumbs=terrainNoise(terrainXZ*31.)*.6+terrainNoise(terrainXZ*83.)*.4;
+   float broken=smoothstep(.1,.55,mark.b+.6*(crumbs-.5))*scan*smoothstep(.2,.8,salt);
+   // Damp hollows take a deep print and hard ground hardly any.
+   broken*=.3+.7*smoothstep(.3,.68,.6*terrainNoise(terrainXZ*.9+5.)+.4*terrainNoise(terrainXZ*3.7));
+   diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.88,.84,.78)*(.52+.8*crumbs)*(1.-.22*mark.r),.85*broken);
+   // Pale crumbs of crust lie along both edges of the rut.
+   float clods=smoothstep(.5,.74,terrainNoise(terrainXZ*17.+3.)*.6+terrainNoise(terrainXZ*41.)*.4);
+   float spilled=smoothstep(.12,.5,mark.g)*scan*smoothstep(.2,.8,salt);
+   diffuseColor.rgb*=1.+spilled*(.34*clods-.2*(1.-clods)*crumbs);
   `)
  }
  const clear=new T.Color()

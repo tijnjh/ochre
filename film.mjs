@@ -7,15 +7,23 @@ varying vec2 st;
 uniform sampler2D hdr,depthMap,beauty;
 uniform vec2 size;
 uniform mat4 previousScene,previousCar;
-uniform float focusError,shutter,frameSeed,airTime,heat,dayGrade;
+uniform float focusError,shutter,frameSeed,airTime,heat,dayGrade,slide;
 uniform vec2 planes;
-uniform vec3 exhaustA,exhaustB,hood;uniform float engineHeat;
+uniform vec3 exhaust,hood;uniform float engineHeat;
 uniform vec3 verticalRay;
-uniform bool cinema;
+uniform bool cinema;uniform float still,slideFilm;uniform vec2 lintAt;
 float noise(vec2 p){
  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
  q+=dot(q,q.yzx+33.33);
  return fract((q.x+q.y)*q.z);
+}
+// Film grain needs independent pixels. The cheaper hash above leaves a faint
+// lattice that shows in a clear sky.
+float grainAt(vec2 p,uint seed){
+ uvec2 q=uvec2(p);
+ uint h=q.x*1597334677u^q.y*3812015801u^seed*2798796415u;
+ h=(h^(h>>16))*0x7feb352du;h=(h^(h>>15))*0x846ca68bu;
+ return float(h^(h>>16))/4294967295.;
 }
 float airNoise(vec2 p){
  vec2 i=floor(p),f=fract(p);
@@ -43,8 +51,8 @@ void main(){
  // Rising hot air refracts distant scenery most strongly along low sightlines.
  float range=distanceAt(uv);
  // Shimmer only behind visible exhaust tips, never through the body.
- for(int i=0;i<2;i++){
-  vec3 nozzle=i==0?exhaustA:exhaustB;
+ {
+  vec3 nozzle=exhaust;
   vec2 offset=(uv-nozzle.xy)*vec2(size.x/size.y,1.);
   offset.y-=.012;
   if(range>nozzle.z-.12&&nozzle.z>0.&&dot(offset,offset)<.008){
@@ -77,7 +85,7 @@ void main(){
  vec3 soft=.25*(texture2D(hdr,uv+radius).rgb+texture2D(hdr,uv-radius).rgb
                +texture2D(hdr,uv+diagonal).rgb+texture2D(hdr,uv-diagonal).rgb);
  // The sky shader already integrates point sources over a pixel.
- vec3 color=mix(texture2D(hdr,uv).rgb,soft,.34*(1.-smoothstep(1000.,1500.,range)));
+ vec3 color=mix(texture2D(hdr,uv).rgb,soft,mix(.34*(1.-smoothstep(1000.,1500.,range)),-.12+.12*slideFilm,still));
  if(cinema){
   color=tone(color);
   float depth=texture2D(depthMap,uv).r;
@@ -117,25 +125,71 @@ void main(){
   float grey=dot(color,vec3(.2126,.7152,.0722));
   // Keep the black point anchored while preserving detail in deep shade.
   float contrast=mix(.57,1.12,smoothstep(.008,.22,grey));
-  vec3 printColor=mix(vec3(grey),color,.87)*mix(contrast,1.,smoothstep(.35,.9,grey));
+  vec3 printColor=mix(vec3(grey),color,.8)*mix(contrast,1.,smoothstep(.35,.9,grey));
   printColor*=mix(vec3(.86,.95,1.04),vec3(1.015,1.01,.99),smoothstep(.025,.43,grey));
+  // Daylight negative contrast around middle grey.
+  printColor=.4*pow(max(printColor,vec3(0.))/.4,vec3(1.17));
   color=mix(color,printColor,dayGrade);
+  // Slide film under a high sun: midtones exposed for the bright ground, deep
+  // skies and a short toe that still holds detail in the shade.
+  float bright=dot(color,vec3(.2126,.7152,.0722));
+  vec3 positive=1.16*pow(max(color,vec3(0.)),vec3(1.5));
+  positive=mix(color*.3,positive,smoothstep(.01,.24,bright));
+  // Balanced for a blue noon sky, so pale clay stays close to grey.
+  positive*=vec3(.985,1.02,1.1);
+  positive=mix(positive,color,smoothstep(.62,.95,bright));
+  color=mix(color,positive,slide);
+  // Rod vision: colour drains toward blue in the dark, but not near lamps.
+  float rods=(1.-dayGrade)*(1.-smoothstep(.004,.07,max(color.r,max(color.g,color.b))));
+  color=mix(color,grey*vec3(.74,.95,1.42),.68*rods);
   color=max(vec3(0.),color)*(1.-.15*smoothstep(.22,1.,edge));
+ }
+ if(slideFilm>0.){
+  // Thirty-five millimetre slide stock: deep blacks, strong dyes and sunlit
+  // white close to clear film. Exposure falls off toward the corners.
+  color*=1.-.1*smoothstep(.12,1.1,edge);
+  float dye=dot(color,vec3(.2126,.7152,.0722));
+  color=mix(vec3(dye),color,mix(1.,.86,smoothstep(.16,.72,dye)));
+  color=max(color,vec3(0.))*1.2*pow(max(dye,.0001)/.3,.13);
+  color=min(color,vec3(.8)+(1.-exp(-max(color-.8,0.)*3.2))*.2);
+  // Light bounces off the back of the film and glows red around highlights.
+  color+=vec3(.03,.008,.002)*smoothstep(.45,1.1,dot(soft,vec3(.2126,.7152,.0722)));
+  // Kept in the dark, the dyes have barely faded.
+  color=color*vec3(.992,.985,.965)+vec3(.0035,.0028,.003);
  }
  gl_FragColor=vec4(color,1.);
  #include <colorspace_fragment>
  if(cinema){
-  vec2 p=gl_FragCoord.xy+vec2(frameSeed*19.,frameSeed*47.);
-  float grain=noise(p)+noise(p.yx+71.9)-1.;
+  uint frameId=uint(frameSeed);
+  float grain=grainAt(gl_FragCoord.xy,frameId)+grainAt(gl_FragCoord.xy,frameId+7919u)-1.;
   float luma=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));
-  float response=.0018+.006*sqrt(clamp(4.*luma*(1.-luma),0.,1.));
+  float response=(1.-slideFilm)*(1.-.35*still)*(.003+.01*sqrt(clamp(4.*luma*(1.-luma),0.,1.)));
   // Low-light gain makes sensor noise visible even in a long, sampled still.
   // Keep the sensor pattern fixed across the subpixel exposures.
   float gain=(1.-dayGrade)*(1.-smoothstep(.18,.7,luma));
-  float sensor=noise(gl_FragCoord.xy+17.)+noise(gl_FragCoord.yx+53.)-1.;
+  float sensor=grainAt(gl_FragCoord.xy,17u)+grainAt(gl_FragCoord.xy,53u)-1.;
   float chroma=noise(floor(gl_FragCoord.xy*.5)+109.)-.5;
-  vec3 lowLight=vec3(sensor*.034)+vec3(.012,-.006,.016)*chroma;
-  gl_FragColor.rgb=clamp(gl_FragColor.rgb+grain*response+gain*lowLight,0.,1.);
+  vec3 lowLight=vec3(sensor*.018)+vec3(.007,-.003,.009)*chroma;
+  if(slideFilm>0.){
+   // Most visible in the midtones, almost gone in the bright ground.
+   // Dye clouds clump at several sizes and each layer has its own pattern.
+   vec2 p=gl_FragCoord.xy*1024./size.y;
+   vec3 clouds=vec3(0.);
+   for(int i=0;i<3;i++){
+    float every=i==0?.86:i==1?.52:.27,weight=i==0?1.1:i==1?.9:.4;
+    vec2 q=mat2(.8,.6,-.6,.8)*p*every+float(i)*37.;
+    clouds+=weight*(vec3(airNoise(q+11.),airNoise(q+211.),airNoise(q+431.))+airNoise(q*1.13+73.)*2.-1.5);
+   }
+   // A few specks of dust on the slide.
+   vec2 speck=p/67.+lintAt,id=floor(speck);
+   vec2 miss=fract(speck)-.5-.7*(vec2(airNoise(id*7.3),airNoise(id*5.1+90.))-.5);
+   float turn=airNoise(id*3.7+17.)*12.,size=.007+.018*pow(airNoise(id*4.3+60.),3.);
+   miss=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*miss;
+   float lint=step(.89,airNoise(id*9.7+31.))*(1.-smoothstep(size*.5,size,length(miss*vec2(1.,.4+airNoise(id*3.1)))));
+   gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.93,.9,.84),.5*lint);
+   gl_FragColor.rgb=clamp(gl_FragColor.rgb+clouds*.0105*(.42+.58*exp(-pow((luma-.36)/.3,2.))),0.,1.);
+  }
+  gl_FragColor.rgb=clamp(gl_FragColor.rgb+grain*response+gain*lowLight+still*(1.-slideFilm)*(1.-gain)*(sensor*.015+vec3(.006,-.003,.007)*chroma)*sqrt(clamp(luma*1.6*(1.15-luma),0.,1.)),0.,1.);
  }
 }`
 export function createFilm(renderer,camera,full,size){
@@ -143,24 +197,26 @@ export function createFilm(renderer,camera,full,size){
  const previous=new T.Matrix4(),oldBody=new T.Matrix4(),inverse=new T.Matrix4()
  const sceneMatrix=new T.Matrix4(),carMatrix=new T.Matrix4()
  const nozzle=new T.Vector3()
- const uniforms={hood:{value:new T.Vector3()},engineHeat:{value:0},exhaustA:{value:new T.Vector3()},exhaustB:{value:new T.Vector3()},hdr:{value:target.texture},depthMap:{value:full.depthTexture},beauty:{value:full.texture},
+ const uniforms={hood:{value:new T.Vector3()},engineHeat:{value:0},exhaust:{value:new T.Vector3()},hdr:{value:target.texture},depthMap:{value:full.depthTexture},beauty:{value:full.texture},
   size:{value:size},previousScene:{value:sceneMatrix},previousCar:{value:carMatrix},
-  airTime:{value:0},dayGrade:{value:0},heat:{value:0},planes:{value:new T.Vector2(camera.near,camera.far)},verticalRay:{value:new T.Vector3()},
-  focusError:{value:0},shutter:{value:0},frameSeed:{value:0},cinema:{value:true}}
+  airTime:{value:0},dayGrade:{value:0},slide:{value:0},heat:{value:0},planes:{value:new T.Vector2(camera.near,camera.far)},verticalRay:{value:new T.Vector3()},
+  focusError:{value:0},shutter:{value:0},frameSeed:{value:0},cinema:{value:true},still:{value:0},slideFilm:{value:0},lintAt:{value:new T.Vector2()}}
  const pass=new FullScreenQuad(new T.ShaderMaterial({uniforms,fragmentShader:shader,depthTest:false,depthWrite:false,
   vertexShader:'varying vec2 st; void main(){st=uv; gl_Position=vec4(position.xy,0.,1.);}'}))
  let last=-1,focus=0,velocity=0
  return {
   toggle(){uniforms.cinema.value=!uniforms.cinema.value},
   reset(){last=-1},
+  get exposing(){return uniforms.still.value>0},
+  // Stills average many exposures, so they can take a camera's sharpening.
+  // Every slide has gathered its own lint.
+  still(active,stock){uniforms.lintAt.value.set(Math.random()*90,Math.random()*90);uniforms.still.value=active?1:0;uniforms.slideFilm.value=active&&stock?1:0},
   draw(combine,time,car,sunHeight){
-   for(const sign of [-1,1]){
-    nozzle.set(sign*.71,.51,3.04).applyMatrix4(car.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
-    const depth=-nozzle.z
-    nozzle.applyMatrix4(camera.projectionMatrix)
-    uniforms[sign<0?'exhaustA':'exhaustB'].value.set(.5+.5*nozzle.x,.5+.5*nozzle.y,depth)
-   }
-   nozzle.set(0,1.29,-1.7).applyMatrix4(car.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
+   nozzle.set(-.56,.36,2.55).applyMatrix4(car.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
+   const depth=-nozzle.z
+   nozzle.applyMatrix4(camera.projectionMatrix)
+   uniforms.exhaust.value.set(.5+.5*nozzle.x,.5+.5*nozzle.y,depth)
+   nozzle.set(0,1.08,2.05).applyMatrix4(car.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
    const hoodDepth=-nozzle.z
    nozzle.applyMatrix4(camera.projectionMatrix)
    uniforms.hood.value.set(.5+.5*nozzle.x,.5+.5*nozzle.y,hoodDepth)
@@ -169,7 +225,8 @@ export function createFilm(renderer,camera,full,size){
    uniforms.verticalRay.value.set(view[1]/proj[0],view[5]/proj[5],-view[9])
    uniforms.airTime.value=time
    uniforms.dayGrade.value=T.MathUtils.smoothstep(sunHeight,-.14,.08)
-   uniforms.heat.value=T.MathUtils.smoothstep(sunHeight,-.085,.06)*(.48+.69*Math.max(0,sunHeight))*(1-.85*(car.userData.storm||0))
+   uniforms.slide.value=T.MathUtils.smoothstep(sunHeight,.08,.4)
+   uniforms.heat.value=T.MathUtils.smoothstep(sunHeight,-.085,.06)*(.48+.69*Math.max(0,sunHeight))*(1-.85*(car.userData.storm||0))*(uniforms.still.value?.12:1)
    if(target.width!==size.x||target.height!==size.y)last=-1
    target.setSize(size.x,size.y)
    renderer.setRenderTarget(target);combine.render(renderer)

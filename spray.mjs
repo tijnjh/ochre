@@ -31,9 +31,9 @@ export function spray(scene,body,height,dust,finish,vapor,car,shade){
   o.visible=false;o.life=0;o.velocity=new T.Vector3();scene.add(o);return o
  })
  let cursor=0,budget=0,cloud=0,fanBudget=0
- const toCloud=new T.Vector3(),sunlit=new T.Color(0xffdfad)
+ const toCloud=new T.Vector3(),sunlit=new T.Color(0xffdfad),paleLight=new T.Color(1,.945,.9),haze=new T.Color()
  const sand=new T.Color(),clamp=x=>Math.max(0,Math.min(1,x))
- return (dt,day,soil,sun,eye,throttle,wind=new T.Vector2(2,.55))=>{
+ return (dt,day,soil,sun,eye,throttle,wind=new T.Vector2(2,.55),silt=0)=>{
   clock+=dt
   const pulse=.5+.5*Math.sin(clock*5.7+Math.sin(clock*2.1)*2)
   exhaust=Math.min(5,exhaust+dt*(16+throttle*17+6*pulse))
@@ -41,9 +41,10 @@ export function spray(scene,body,height,dust,finish,vapor,car,shade){
    o.life-=dt
    if(o.life<=0&&exhaust>=1){
     exhaust--
-    o.position.set(Math.random()<.5?-.71:.71,.51,3.04)
+    o.position.set(-.56,.36,2.55)
     o.stretch=1+Math.random()*.54+Math.min(.6,Math.abs(body.v)*.04)
-    o.strength=(.115+.155*throttle)*(.7+.6*pulse)
+    // A warm engine only smokes under load.
+    o.strength=(.008+.09*throttle)*(.7+.6*pulse)
     o.duration=1+Math.random()*.48
     o.position.applyMatrix4(car.matrixWorld)
     o.life=o.duration
@@ -65,12 +66,13 @@ export function spray(scene,body,height,dust,finish,vapor,car,shade){
    o.scale.set(radius*o.stretch,radius*(.81+.16*Math.sin(age*5+o.material.rotation)),1)
    o.material.opacity=o.strength*clamp(age*18)*(o.life/o.duration)**1.4*(.19+.81*day)
   }
-  sand.copy(soil).lerp(new T.Color(0xe4b57f),.34)
+  sand.copy(soil).lerp(new T.Color(0xe4b57f),.34*(1-silt)**.5*(1-silt))
   const movement=clamp(Math.abs(body.v)/23),dir=Math.sign(body.v)
   const sx=Math.sin(body.yaw),sz=Math.cos(body.yaw)
   const slip=Math.min(1,body.tires.reduce((a,t)=>a+Math.abs(t.slip),0)*.09)
   // Match the broad rock transition used by the terrain material.
-  const loose=t=>t.touch?(1-.72*(t.compaction??0))*T.MathUtils.smoothstep(t.groundNormalY??1,.755,.91):0
+  // Silt lies loose even where the crust under it is hard.
+  const loose=t=>t.touch?Math.max(.85*silt,1-.62*(t.compaction??0))*T.MathUtils.smoothstep(t.groundNormalY??1,.755,.91):0
   const rear=[body.tires[1],body.tires[3]]
   const softness=loose(rear[0])+loose(rear[1])
   const source=()=>rear[Math.random()*softness<loose(rear[0])?0:1]
@@ -93,7 +95,7 @@ export function spray(scene,body,height,dust,finish,vapor,car,shade){
    }
    p.setXYZ(i,x,y,z)
   }
-  fanBudget=Math.min(8,fanBudget+dt*movement*softness*85)
+  fanBudget=Math.min(8,fanBudget+dt*movement*softness*(85+70*silt))
   for(const o of fans){
    o.life-=dt
    if(o.life<=0&&fanBudget>=1&&softness>0){
@@ -102,12 +104,12 @@ export function spray(scene,body,height,dust,finish,vapor,car,shade){
     const force=clamp(.17+slip*.75+throttle*.23+body.impact*.61)
     const lateral=side*(.6+Math.random()*1.7)-tire.slip*.71
     const along=-body.v*.68+dir*(2+3*Math.random())
-    o.life=o.duration=.26+force*.23
+    o.life=o.duration=(.26+force*.23)*(1+.7*silt)
     o.position.set(tire.hitX+.23*dir*sx,tire.ground+.075,tire.hitZ+.23*dir*sz)
     o.velocity.set(along*sx+lateral*sz,1.15+force*(1.9+Math.random()*2.2),along*sz-lateral*sx)
-    o.strength=force*movement*loose(tire)*clamp(tire.load)
+    o.strength=force*movement*loose(tire)*clamp(tire.load)*(1+1.2*silt)
     o.material.rotation=Math.random()*2.4
-    o.material.color.copy(soil).multiplyScalar(.54+.34*Math.random())
+    o.material.color.copy(soil).multiplyScalar(.54+.34*Math.random()+.3*silt)
    }
    o.visible=o.life>0
    if(!o.visible)continue
@@ -132,22 +134,26 @@ export function spray(scene,body,height,dust,finish,vapor,car,shade){
    speed[j+2]=back*sz-cross*sx;life[i]=1.25;bounces[i]=i%9===0?2:0
   }
   p.needsUpdate=true
-  cloud+=dt*movement*44*softness
+  cloud+=dt*movement*(44+190*silt)*softness
   for(const o of dust){
    o.life-=dt
    if(o.life<=0&&cloud>=1){
-    const t=source()
+    const t=Math.random()<.16*silt?body.tires[Math.random()<.5?0:2]:source()
     cloud--
     if(t.touch){
      o.life=o.duration=1.65+Math.random()*3.05
-     o.variation=.75+Math.random()*.55;o.strength=power*(.65+.35*t.load)
+     o.variation=(.75+Math.random()*.55)*(1-.35*silt*Math.random());o.tone=.74+.46*Math.random();o.strength=power*(.65+.35*t.load)*(1+1.5*silt)*(1-.4*silt*(.5+.5*Math.sin(clock*9+1.7*Math.sin(clock*4.3))))*(1+silt*(.5*Math.random()-.3));o.silt=silt;o.loft=(1.5+3.4*movement)*Math.random()**1.5
+     // Part of the clay never lifts, and creeps out flat over the crust.
+     o.creeping=Math.random()<.34*silt
+     if(o.creeping){o.loft=.12;o.strength*=.62}
      const lateral=-t.slip*.32+(Math.random()-.5)*1.6
      o.vx=lateral*sz-dir*sx*movement*3
      o.vz=-lateral*sx-dir*sz*movement*3
-     o.spin=(Math.random()-.5)*1.32
+     o.spin=(Math.random()-.5)*(1.32-.9*silt)
      o.soil=sand.clone()
-     o.position.set(t.hitX+.35*dir*sx,t.ground+.31,t.hitZ+.35*dir*sz)
-     o.material.rotation=(Math.random()-.5)*.44
+     o.position.set(t.hitX+.35*dir*sx,t.ground+(o.creeping?.1:.31),t.hitZ+.35*dir*sz)
+     o.material.rotation=(Math.random()-.5)*(o.creeping?.1:.44+5.8*silt)
+     if(o.creeping)o.spin*=.05
      o.material.color.copy(sand)
     }
    }
@@ -156,14 +162,16 @@ export function spray(scene,body,height,dust,finish,vapor,car,shade){
     const age=o.duration-o.life
     const wake=Math.exp(-age*2.7)
     o.material.rotation+=dt*o.spin
-    o.position.y+=dt*(.38+o.strength*.55+.25*Math.sin(clock*3+o.variation*9))
+    o.position.y+=dt*(o.creeping?.08:.38+o.strength*.55+(o.loft??1.5)*(o.silt||0)*wake+.25*Math.sin(clock*3+o.variation*9))
     o.position.x+=dt*(wind.x+o.vx*wake+.72*Math.sin(age*3+o.spin*4));o.position.z+=dt*(wind.y+o.vz*wake+.4*Math.cos(age*4+o.spin*6))
     const forward=Math.pow(Math.max(0,toCloud.subVectors(o.position,eye).normalize().dot(sun)),6)*day
-    o.material.color.copy(o.soil).lerp(sunlit,.14+.55*forward).multiplyScalar(.69+forward*1.35)
-    const width=o.variation*(.86+age*(2.55+o.strength*1.55))
+    // The cloud shades its own underside, and clay dust is paler than sand.
+    const lofted=clamp((o.position.y-height(o.position.x,o.position.z)-.1)/2.4)
+    o.material.color.copy(o.soil).lerp(haze.copy(sunlit).lerp(paleLight,o.silt||0),.14+.55*forward).multiplyScalar((1-(o.silt||0)*(.4-.52*lofted))*(1+((o.tone||1)-1)*(o.silt||0))).multiplyScalar(.69+.36*(o.silt||0)+forward*1.35)
+    const width=o.variation*(.86+age*(2.55+o.strength*1.55)+(o.silt||0)*2.2*(1-wake))
     o.position.y=Math.max(o.position.y,height(o.position.x,o.position.z)+.1)
-    o.scale.set(width,width*.56,1)
-    o.material.opacity=.31*o.strength*clamp(age*14)*Math.pow(o.life/o.duration,1.54)*(1+.9*forward)*clamp(o.position.distanceTo(eye)/1.8)
+    o.scale.set(width,width*(o.creeping?.24:.56+.3*(o.silt||0)),1)
+    o.material.opacity=(.31+.85*(o.silt||0))*o.strength*clamp(age*(14-4*(o.silt||0)))*Math.pow(o.life/o.duration,1.54)*(1+.9*forward)*clamp(o.position.distanceTo(eye)/1.8)
    }
   }
   cloud=Math.min(2,cloud)
