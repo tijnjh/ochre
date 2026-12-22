@@ -2,7 +2,7 @@
   "dependencies": {
     "cannon-es": "^0.20.0",
     "esbuild": "^0.28.2",
-    "three": "^0.187.0"
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "three-mesh-bvh": "^0.10.1"
